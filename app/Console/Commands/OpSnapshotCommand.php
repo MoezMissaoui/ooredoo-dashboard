@@ -30,6 +30,10 @@ class OpSnapshotCommand extends Command
         try {
             [$debut, $fin] = $this->periode($service);
 
+            // Dit toujours quelle base est lue : la copie locale et le réplica ne se valent pas
+            // (voir docs/ooredoo-privileges/README.md, partie 6.1).
+            $this->line('Source lue : '.$service->descriptionSource().'.');
+
             if ($debut === null) {
                 $this->info("Ooredoo Privilèges : enregistrement quotidien (veille : {$service->hier()}, heure de Tunis).");
                 $rapport = $service->quotidien($forcer, $suivi);
@@ -51,6 +55,8 @@ class OpSnapshotCommand extends Command
             ['Jours reportés (source incomplète)', count($rapport['jours_reportes']), count($rapport['conversion_reportes'])],
             ['Jours pas encore mûrs', '-', count($rapport['conversion_immatures'])],
         ]);
+
+        $this->line('Dernière ligne reçue dans la source : '.($rapport['derniere_activite'] ?? 'aucune (table vide)').' (heure de Tunis).');
 
         $reportes = array_values(array_unique(array_merge($rapport['jours_reportes'], $rapport['conversion_reportes'])));
         if ($reportes !== []) {

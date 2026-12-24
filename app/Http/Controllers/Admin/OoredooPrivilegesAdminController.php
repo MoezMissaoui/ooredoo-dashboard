@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\OoredooPrivileges\OpIndicateurs;
 use App\Services\OoredooPrivileges\OpParametres;
 use App\Services\OoredooPrivileges\OpParametresInvalidesException;
+use App\Services\OoredooPrivileges\OpPreferences;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -181,13 +182,13 @@ class OoredooPrivilegesAdminController extends Controller
                 return $this->introuvable('Compte introuvable ou sans accès au dashboard Ooredoo Privilèges.');
             }
 
-            $preferences = is_array($utilisateur->preferences) ? $utilisateur->preferences : [];
-            $reglages = is_array($preferences['ooredoo_privileges'] ?? null) ? $preferences['ooredoo_privileges'] : [];
-            $reglages['masquer_revenus'] = $masquer;
-            $preferences['ooredoo_privileges'] = $reglages;
+            // Écriture atomique de la seule clé « masquer_revenus » : la vue que le compte enregistre
+            // au même moment n'est pas écrasée, et ne peut pas écraser ce réglage (voir OpPreferences).
+            OpPreferences::modifier($utilisateur, static function (array $reglages) use ($masquer): array {
+                $reglages['masquer_revenus'] = $masquer;
 
-            $utilisateur->preferences = $preferences;
-            $utilisateur->save();
+                return $reglages;
+            });
 
             return $this->repondre($request, ['utilisateur' => $this->resume($utilisateur)], 200, false);
         });

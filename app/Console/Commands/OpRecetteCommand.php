@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\OpKpiJour;
 use App\Services\OoredooPrivileges\OpSource;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -78,10 +79,20 @@ class OpRecetteCommand extends Command
         $this->lignes = [];
 
         try {
+            // Dit toujours quelles bases sont lues : les chiffres enregistrés (connexion par défaut)
+            // et, avec --source, la base source (copie locale ou réplica).
+            $defaut = DB::connection();
+            $this->line('Chiffres enregistrés (op_kpi_jour) lus sur : connexion par défaut « '.$defaut->getName()
+                .' » (base « '.$defaut->getDatabaseName().' »).');
+            $source = new OpSource;
+            $this->line($this->option('source')
+                ? 'Source lue en direct : '.$source->description().'.'
+                : 'Source non lue (ajouter --source pour vérifier aussi les blocs calculés en direct sur : '.$source->description().').');
+
             $this->verifierJours();
             $this->verifierOffres();
             if ($this->option('source')) {
-                $this->verifierSource(new OpSource);
+                $this->verifierSource($source);
             }
         } catch (Throwable $e) {
             $this->error('Recette interrompue : '.$e->getMessage());

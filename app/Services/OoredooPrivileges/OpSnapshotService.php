@@ -354,6 +354,14 @@ class OpSnapshotService
         ];
     }
 
+    /**
+     * Désignation de la base lue comme source (connexion, base, serveur) : affichée par op:snapshot.
+     */
+    public function descriptionSource(): string
+    {
+        return $this->source->description();
+    }
+
     private function maintenant(): string
     {
         return CarbonImmutable::now($this->fuseau())->format('Y-m-d H:i:s');

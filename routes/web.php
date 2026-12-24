@@ -116,9 +116,14 @@ Route::middleware('auth')->group(function () {
             Route::get('/semaines', [OoredooPrivilegesController::class, 'semaines'])->name('semaines');
             Route::get('/heures', [OoredooPrivilegesController::class, 'heures'])->name('heures');
             Route::get('/conversion', [OoredooPrivilegesController::class, 'conversion'])->name('conversion');
-            Route::get('/prelevements-matin', [OoredooPrivilegesController::class, 'prelevementsMatin'])->name('prelevements-matin');
-            Route::get('/usage', [OoredooPrivilegesController::class, 'usage'])->name('usage');
-            Route::get('/migration', [OoredooPrivilegesController::class, 'migration'])->name('migration');
+
+            // Blocs calculés en direct sur la base source : nombre d'appels limité par compte
+            // (limiteur « op-direct », App\Providers\RouteServiceProvider ; 429 au-delà).
+            Route::middleware('throttle:op-direct')->group(function () {
+                Route::get('/prelevements-matin', [OoredooPrivilegesController::class, 'prelevementsMatin'])->name('prelevements-matin');
+                Route::get('/usage', [OoredooPrivilegesController::class, 'usage'])->name('usage');
+                Route::get('/migration', [OoredooPrivilegesController::class, 'migration'])->name('migration');
+            });
 
             // Vue enregistrée du compte connecté (ordre et masquage des blocs, période et offre par défaut)
             Route::get('/vue', [OoredooPrivilegesController::class, 'vue'])->name('vue');

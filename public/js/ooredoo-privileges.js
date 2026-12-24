@@ -58,6 +58,7 @@
     vueModifiee: false,
     filtres: { raccourci: null, debut: null, fin: null, offre: 'Toutes' },
     heure: null,
+    heureDemandee: null,
     masque: false,
     sources: {},
     graphiques: {},
@@ -337,20 +338,36 @@
     Object.keys(S.sources).forEach(function (cle) { if (sourceUtile(cle)) { charger(cle); } });
   }
 
+  /**
+   * Source dont tous les blocs sont masqués quand les filtres changent : ses chiffres ne valent plus,
+   * et une demande encore en route (ancienne période) ne doit pas les remettre à son arrivée.
+   * Elle sera redemandée quand un de ses blocs sera réaffiché.
+   */
+  function oublier(src) {
+    if (src.ctrl) { src.ctrl.abort(); src.ctrl = null; }
+    src.seq++;
+    src.statut = 'vide';
+    src.donnees = null;
+    src.message = null;
+    src.erreurs = null;
+  }
+
   /** Demande différée après un changement de filtre (« dates » ou « offre »). */
   function planifier(type) {
     S.aCharger[type] = true;
     clearTimeout(S.minuterie);
     S.minuterie = setTimeout(function () {
       var types = S.aCharger;
-      S.aCharger = {};
       var f = S.filtres;
-      if (!f.raccourci && (!f.debut || !f.fin)) { return; }  // saisie de dates incomplète
+      // Saisie de dates incomplète : rien n'est demandé, mais ce qui est en attente (un changement
+      // d'offre fait entre-temps, par exemple) le reste jusqu'à ce que les dates soient complètes.
+      if (!f.raccourci && (!f.debut || !f.fin)) { return; }
+      S.aCharger = {};
       S.dernierChargement = Date.now();
       Object.keys(S.sources).forEach(function (cle) {
         var src = S.sources[cle];
-        if (((types.dates && src.dates) || (types.offre && src.offre)) && sourceUtile(cle)) { charger(cle); }
-        else if ((types.dates && src.dates) || (types.offre && src.offre)) { src.statut = 'vide'; src.donnees = null; }
+        if (!((types.dates && src.dates) || (types.offre && src.offre))) { return; }
+        if (sourceUtile(cle)) { charger(cle); } else { oublier(src); }
       });
     }, DELAI_FILTRES);
   }
@@ -391,12 +408,53 @@
     });
   }
 
+  /**
+   * Vide le corps d'un bloc. Les éléments marqués data-op-fixe (champ de saisie du bloc 12) sont
+   * gardés tels quels, sauf remise à zéro complète : un champ reconstruit à chaque rafraîchissement
+   * perdrait le curseur et fermerait le sélecteur du navigateur en pleine saisie.
+   */
+  function viderCorps(corps, tout) {
+    var noeud = corps.firstChild, suivant;
+    while (noeud) {
+      suivant = noeud.nextSibling;
+      if (tout || !(noeud.nodeType === 1 && noeud.hasAttribute('data-op-fixe'))) { corps.removeChild(noeud); }
+      noeud = suivant;
+    }
+  }
+
+  /** Repère l'élément qui a le focus dans un bloc, pour le retrouver après la reconstruction du bloc. */
+  function focusDuBloc(sec) {
+    var actif = document.activeElement;
+    if (!actif || actif === document.body || !sec.contains(actif)) { return null; }
+    if (actif.id) { return { noeud: actif, id: actif.id }; }
+    var selecteur = actif.tagName.toLowerCase() + (actif.classList && actif.classList.length ? '.' + actif.classList[0] : '');
+    return { noeud: actif, selecteur: selecteur, rang: Array.prototype.indexOf.call(sec.querySelectorAll(selecteur), actif) };
+  }
+
+  /**
+   * Après la reconstruction d'un bloc : si l'élément qui avait le focus a disparu (bouton « Réessayer »,
+   * bouton CSV, ligne « Voir les données »), le focus va sur son remplaçant, sinon sur le titre du bloc.
+   * Sans cela il retombe sur <body> : la personne au clavier est renvoyée en haut de la page.
+   */
+  function rendreFocus(sec, repere) {
+    if (!repere || document.body.contains(repere.noeud)) { return; }
+    var cible = null;
+    if (repere.id) { cible = $(repere.id); }
+    else if (repere.rang >= 0) { cible = sec.querySelectorAll(repere.selecteur)[repere.rang] || null; }
+    if (!cible || cible.disabled || cible.offsetParent === null) {
+      cible = sec.querySelector('.op-bloc-titre');
+      if (cible) { cible.setAttribute('tabindex', '-1'); }
+    }
+    if (cible && cible.focus) { try { cible.focus({ preventScroll: true }); } catch (e) { cible.focus(); } }
+  }
+
   function rendreBloc(id) {
     var sec = section(id), def = BLOCS[id];
     if (!sec || !def) { return; }
     var src = S.sources[def.source];
     var corps = sec.querySelector('[data-op-corps]');
     var actions = sec.querySelector('[data-op-actions]');
+    var repere = focusDuBloc(sec);
 
     if (src.statut === 'chargement' || src.statut === 'vide') {
       sec.setAttribute('aria-busy', src.statut === 'chargement' ? 'true' : 'false');
@@ -404,19 +462,19 @@
         sec.setAttribute('data-op-etat', 'maj');   // on garde les chiffres précédents, atténués
       } else if (sec.getAttribute('data-op-etat') !== 'attente') {
         detruireGraphique(id);
-        vider(corps);
+        viderCorps(corps, src.statut === 'vide');
         if (actions) { vider(actions); }
         corps.appendChild(squelette(def.squelette));
         sec.setAttribute('data-op-etat', 'attente');
         sec.removeAttribute('data-op-rendu');
+        rendreFocus(sec, repere);
       }
       return;
     }
 
-    var focus = corps.contains(document.activeElement) && document.activeElement.id ? document.activeElement.id : null;
     sec.setAttribute('aria-busy', 'false');
     detruireGraphique(id);
-    vider(corps);
+    viderCorps(corps, false);
     if (actions) { vider(actions); }
     if (def.reinitialiser) { def.reinitialiser(sec); }
 
@@ -424,6 +482,7 @@
       corps.appendChild(etatErreur(src.message, function () { charger(def.source); }));
       sec.setAttribute('data-op-etat', 'erreur');
       sec.removeAttribute('data-op-rendu');
+      rendreFocus(sec, repere);
       return;
     }
 
@@ -435,12 +494,12 @@
       // Un bloc en échec ne doit jamais casser les autres.
       if (window.console && console.error) { console.error('Ooredoo Privilèges : bloc « ' + id + ' » non rendu.', erreur); }
       detruireGraphique(id);
-      vider(corps);
+      viderCorps(corps, true);
       corps.appendChild(etatErreur('Affichage impossible pour ce bloc.', function () { charger(def.source); }));
       sec.setAttribute('data-op-etat', 'erreur');
       sec.removeAttribute('data-op-rendu');
     }
-    if (focus && $(focus)) { $(focus).focus(); }
+    rendreFocus(sec, repere);
   }
 
   function rendreTout() { Object.keys(BLOCS).forEach(rendreBloc); }
@@ -665,6 +724,9 @@
     if (S.visible && !ctx.sec.hidden) { creer(); } else { S.enAttente[nom] = creer; }
   }
 
+  /** 0 décimale pour une graduation entière, 1 sinon. */
+  function decimalesAxe(v) { return estNombre(v) && Math.abs(v - Math.round(v)) > 1e-9 ? 1 : 0; }
+
   function optionsGraphique(o) {
     var police = { family: POLICE, size: 11 };
     return {
@@ -694,8 +756,7 @@
             }
           }
         },
-        opEtiquettes: o.etiquettes || { textes: [] },
-        opReperes: o.reperes || { liste: [] }
+        opEtiquettes: o.etiquettes || { textes: [] }
       },
       scales: {
         x: {
@@ -709,7 +770,12 @@
           beginAtZero: true,
           suggestedMax: o.maxSuggere,
           grid: { color: C.filet, drawBorder: false },
-          ticks: { color: C.discret, font: police, maxTicksLimit: 6, callback: function (v) { return o.formatAxe ? o.formatAxe(v) : nombre(v, 0); } }
+          // Comptages : graduations entières uniquement. Montants et taux : une décimale quand la
+          // graduation n'est pas entière (sinon « 0, 1, 1, 2, 2 » pour 0 ; 0,5 ; 1 ; 1,5 ; 2).
+          ticks: {
+            color: C.discret, font: police, maxTicksLimit: 6, precision: o.decimales ? undefined : 0,
+            callback: function (v) { return o.formatAxe ? o.formatAxe(v) : nombre(v, decimalesAxe(v)); }
+          }
         }
       }
     };
@@ -741,37 +807,76 @@
     }
   };
 
-  /** Traits verticaux des dates de communication (bloc 10). */
-  var greffonReperes = {
-    id: 'opReperes',
-    afterDatasetsDraw: function (chart, args, options) {
-      var liste = (options && options.liste) || [];
-      if (!liste.length) { return; }
-      var ctx = chart.ctx, zone = chart.chartArea, axe = chart.scales.x;
-      ctx.save();
-      ctx.font = '600 11px ' + POLICE;
-      liste.forEach(function (repere, rang) {
-        var x = axe.getPixelForValue(repere.index);
-        if (!estNombre(x) || x < zone.left - 1 || x > zone.right + 1) { return; }
-        var couleur = repere.precedent ? C.gris : C.encre;
-        ctx.strokeStyle = couleur;
-        ctx.lineWidth = 1.2;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath(); ctx.moveTo(x, zone.top); ctx.lineTo(x, zone.bottom); ctx.stroke();
-        ctx.setLineDash([]);
-        var largeur = ctx.measureText(repere.texte).width + 12;
-        var gauche = x + 5 + largeur > zone.right ? x - 5 - largeur : x + 5;
-        var haut = zone.top + 2 + (rang % 3) * 22;
-        ctx.fillStyle = couleur;
-        ctx.fillRect(Math.max(gauche, zone.left), haut, largeur, 18);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(repere.texte, Math.max(gauche, zone.left) + 6, haut + 9.5);
+  var RANGS_REPERES = 3;   // au-delà de trois rangées d'étiquettes, le graphique passe aux numéros
+
+  /**
+   * Traits verticaux des dates de communication (bloc 10), avec leur étiquette.
+   *
+   * Chaque étiquette prend la première rangée où elle ne recouvre aucune autre (place mesurée en
+   * pixels). S'il faudrait plus de trois rangées (dates rapprochées, écran étroit), les étiquettes
+   * sont remplacées par des numéros et la liste « n. libellé · date » est affichée sous le graphique
+   * (surMode(true)) : aucune étiquette n'en masque une autre.
+   *
+   * @param  liste    [{index, precedent, texte}]
+   * @param  surMode  fonction(compact) appelée quand le mode change
+   */
+  function greffonReperes(liste, surMode) {
+    var dernierMode = null;
+
+    var placer = function (ctx, visibles, zone, texteDe) {
+      var rangees = [], hauteur = 0;
+      visibles.forEach(function (v) {
+        v.texte = texteDe(v);
+        v.largeur = ctx.measureText(v.texte).width + 12;
+        v.gauche = Math.max(v.x + 5 + v.largeur > zone.right ? v.x - 5 - v.largeur : v.x + 5, zone.left);
+        var rang = 0;
+        var occupee = function (o) { return v.gauche < o[1] + 4 && v.gauche + v.largeur + 4 > o[0]; };
+        while (rangees[rang] && rangees[rang].some(occupee)) { rang++; }
+        (rangees[rang] = rangees[rang] || []).push([v.gauche, v.gauche + v.largeur]);
+        v.rang = rang;
+        hauteur = Math.max(hauteur, rang + 1);
       });
-      ctx.restore();
-    }
-  };
+      return hauteur;
+    };
+
+    return {
+      id: 'opReperes',
+      afterDatasetsDraw: function (chart) {
+        if (!liste.length) { return; }
+        var ctx = chart.ctx, zone = chart.chartArea, axe = chart.scales.x;
+        ctx.save();
+        ctx.font = '600 11px ' + POLICE;
+        var visibles = [];
+        liste.forEach(function (repere, i) {
+          var x = axe.getPixelForValue(repere.index);
+          if (!estNombre(x) || x < zone.left - 1 || x > zone.right + 1) { return; }
+          visibles.push({ repere: repere, x: x, numero: i + 1 });
+        });
+        var compact = placer(ctx, visibles, zone, function (v) { return v.repere.texte; }) > RANGS_REPERES;
+        if (compact) { placer(ctx, visibles, zone, function (v) { return String(v.numero); }); }
+        if (compact !== dernierMode) {
+          dernierMode = compact;
+          if (surMode) { surMode(compact); }
+        }
+        visibles.forEach(function (v) {
+          var couleur = v.repere.precedent ? C.gris : C.encre;
+          ctx.strokeStyle = couleur;
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath(); ctx.moveTo(v.x, zone.top); ctx.lineTo(v.x, zone.bottom); ctx.stroke();
+          ctx.setLineDash([]);
+          var haut = zone.top + 2 + v.rang * 22;
+          ctx.fillStyle = couleur;
+          ctx.fillRect(v.gauche, haut, v.largeur, 18);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(v.texte, v.gauche + 6, haut + 9.5);
+        });
+        ctx.restore();
+      }
+    };
+  }
 
   function serieLigne(nom, couleur, valeurs, options) {
     var o = options || {};
@@ -829,8 +934,12 @@
     if (!alertes.length) {
       if (!comparable) {
         sec.setAttribute('data-op-niveau', 'neutre');
+        // Le motif vient de l'API : c'est soit la période précédente qui est incomplète, soit la période
+        // choisie elle-même (un de ses jours n'est pas enregistré). Le bloc dit lequel, comme sous les filtres.
+        var incomplete = !!d.comparaison && d.comparaison.motif === 'periode_incomplete';
         ajouter(resume, [icone('indisponible', 15), 'Alertes non évaluées',
-          el('small', { text: 'Pas de période précédente comparable : les indicateurs ne peuvent pas être comparés.' })]);
+          el('small', { text: (incomplete ? 'Période choisie incomplète' : 'Pas de période précédente comparable')
+            + ' : les indicateurs ne peuvent pas être comparés.' })]);
         return;
       }
       var indisponibles = (d.indicateurs || []).filter(function (i) { return i.statut === 'indisponible'; }).length;
@@ -1118,7 +1227,7 @@
           })
         },
         options: optionsGraphique({
-          empile: o.empile, format: o.format, formatAxe: o.formatAxe, maxSuggere: o.maxSuggere,
+          empile: o.empile, format: o.format, formatAxe: o.formatAxe, maxSuggere: o.maxSuggere, decimales: o.decimales,
           centre: o.barres || jours.length < 3,   // un ou deux jours : points au milieu, pas collés à l'axe
           titreInfobulle: function (i) {
             if (!hebdo) { return dateCourte(jours[i]); }
@@ -1145,7 +1254,7 @@
     if (S.masque) { ctx.sec.hidden = true; return; }
     blocSeries(ctx, {
       libelle: 'Revenus par jour et par offre, en dinars', series: seriesParOffre(ctx.d.series.revenus_par_offre),
-      barres: true, empile: true, type: 'tnd', titreCsv: '(TND)',
+      barres: true, empile: true, type: 'tnd', titreCsv: '(TND)', decimales: true,
       format: function (v) { return valeurTexte(v, 'tnd'); }
     });
   }
@@ -1162,9 +1271,9 @@
     blocSeries(ctx, {
       libelle: 'Taux de facturation par jour, avec et hors essais gratuits',
       series: [{ nom: 'Taux de facturation', couleur: C.bleu, valeurs: t.taux || [] }, { nom: 'Taux hors essais gratuits', couleur: C.orange, valeurs: t.taux_hors_essais || [] }],
-      type: 'pct', titreCsv: '(%)',
+      type: 'pct', titreCsv: '(%)', decimales: true,
       format: function (v) { return valeurTexte(v, 'pct'); },
-      formatAxe: function (v) { return nombre(v, 0) + NBSP + '%'; },
+      formatAxe: function (v) { return nombre(v, decimalesAxe(v)) + NBSP + '%'; },
       note: 'Un nouvel abonné a 3 jours d’essai gratuit : il compte dans les actifs mais ne peut pas être facturé. Une campagne réussie fait donc baisser le taux.'
     });
   }
@@ -1218,6 +1327,14 @@
     if (communications.length) { elements.push({ libelle: 'Date de communication', couleur: C.encre, pointille: true }); }
     ctx.corps.appendChild(legende(elements));
 
+    // Liste des dates de communication : lue par les lecteurs d'écran, et affichée (numérotée) sous le
+    // graphique quand les étiquettes sont trop serrées pour y tenir sans se recouvrir.
+    var listeReperes = communications.length ? el('ol', { class: 'op-reperes-liste op-sr', 'aria-label': 'Dates de communication' },
+      communications.map(function (c) {
+        return el('li', { text: c.libelle + ' · ' + dateCourte(c.date) + ' à ' + heureTexte(c.heure)
+          + (c.serie === 'precedente' ? ' (période précédente)' : '') });
+      })) : null;
+
     if (toutesNulles([{ valeurs: courante }, { valeurs: precedente }])) {
       ctx.corps.appendChild(el('p', { class: 'op-note' }, 'Nouveaux abonnés par heure : ', nd(), '.'));
     } else {
@@ -1246,26 +1363,20 @@
               var pas = Math.max(1, Math.ceil(nbJours / Math.max(2, Math.floor(largeur / 84))));
               return heure === 12 && rang % pas === 0 ? jourMois(jours[rang].jour) : null;
             }
-          },
-          reperes: {
-            liste: communications.map(function (c) {
-              return {
-                index: c.index_jour * 24 + c.index_heure,
-                precedent: c.serie === 'precedente',
-                texte: c.libelle + ' · ' + jourMois(c.date) + ' ' + heureTexte(c.heure)
-              };
-            })
           }
         }),
-        plugins: [greffonReperes]
+        plugins: [greffonReperes(communications.map(function (c) {
+          return {
+            index: c.index_jour * 24 + c.index_heure,
+            precedent: c.serie === 'precedente',
+            texte: c.libelle + ' · ' + jourMois(c.date) + ' ' + heureTexte(c.heure)
+          };
+        }), function (compact) {
+          if (listeReperes) { listeReperes.classList.toggle('op-sr', !compact); }
+        })]
       }, 'grand');
     }
-    if (communications.length) {
-      ctx.corps.appendChild(el('ul', { class: 'op-sr' }, communications.map(function (c) {
-        return el('li', { text: 'Date de communication : ' + c.libelle + ', ' + dateCourte(c.date) + ' à ' + heureTexte(c.heure)
-          + (c.serie === 'precedente' ? ' (période précédente)' : '') });
-      })));
-    }
+    if (listeReperes) { ctx.corps.appendChild(listeReperes); }
     ctx.corps.appendChild(detailsDonnees(function () { return modeleHeures(d); }, { largeurMin: 620, legende: 'Nouveaux abonnés par heure' }));
     ctx.corps.appendChild(el('p', { class: 'op-avertissement', text: d.avertissement || boot.avertissement_communication }));
     boutonCsv(ctx, function () { return modeleHeures(d); }, suffixePeriode(d, true));
@@ -1286,14 +1397,32 @@
     return (jours || []).filter(function (j) { return j.statut !== 'en_observation'; });
   }
 
+  /** Jours complets de la période précédente, montrés quand toute la période choisie est en observation. */
+  function joursDeRepli(d) {
+    return (d.jours_precedents || []).filter(function (j) { return j.statut === 'disponible'; });
+  }
+
+  /**
+   * Total des lignes affichées en repli. Le total « precedent » de l'API est vide dès qu'un seul jour
+   * de la période précédente est encore en observation : il ne correspond donc pas aux lignes montrées.
+   */
+  function totalDesJours(jours) {
+    var inscrits = 0, factures = 0, connus = 0;
+    jours.forEach(function (j) {
+      if (estNombre(j.inscrits) && estNombre(j.factures_7j)) { inscrits += j.inscrits; factures += j.factures_7j; connus++; }
+    });
+    if (!connus) { return null; }
+    return { inscrits: inscrits, factures_7j: factures, taux: inscrits > 0 ? Math.round(factures / inscrits * 1000) / 10 : null };
+  }
+
   function modeleConversion(d, repli) {
     var total = function (titre, t) { return [{ texte: titre }, t ? t.inscrits : null, t ? t.factures_7j : null, { v: t ? t.taux : null, t: 'pct' }]; };
     return {
       colonnes: [{ titre: 'Jour d’inscription', type: 'jour' }, { titre: 'Inscrits', type: 'nombre' },
         { titre: 'Facturés en ' + (d.fenetre_jours || 7) + ' jours', type: 'nombre' }, { titre: 'Conversion', csv: 'Conversion (%)', type: 'pct' }],
-      lignes: horsObservation(repli ? d.jours_precedents : d.jours).map(ligneConversion),
+      lignes: (repli ? joursDeRepli(d) : horsObservation(d.jours)).map(ligneConversion),
       pied: repli
-        ? [total('Total', d.precedent)]
+        ? [total('Total', totalDesJours(joursDeRepli(d)))]
         : [total('Total des jours complets', d.total), total('Période précédente', d.precedent),
           [{ texte: 'Variation', csv: 'Variation (points)' }, { texte: '\u2014', csv: '' }, { texte: '\u2014', csv: '' }, { v: d.variation, t: 'var_points' }]]
     };
@@ -1303,7 +1432,7 @@
     var d = ctx.d;
     var observes = d.jours.filter(function (j) { return j.statut === 'en_observation'; });
     var complets = d.jours.filter(function (j) { return j.statut === 'disponible'; });
-    var precedents = (d.jours_precedents || []).filter(function (j) { return j.statut === 'disponible'; });
+    var precedents = joursDeRepli(d);
     // Toute la période est encore en observation : on montre les derniers jours complets (période précédente).
     var repli = !complets.length && observes.length === d.jours.length && precedents.length > 0;
 
@@ -1312,22 +1441,25 @@
       ctx.corps.appendChild(el('p', { class: 'op-bandeau', text: 'Les inscrits du '
         + plage(observes[0].jour, observes[observes.length - 1].jour, true).replace(' ' + TIRET + ' ', ' au ')
         + ' sont encore en période d’observation' + (premier ? ' (premier résultat le ' + jourMois(premier) + ')' : '') + '.'
-        + (repli ? ' ' + phrase('Derniers jours complets affichés : ' + plage(d.precedente.debut, d.precedente.fin, true)) : '') }));
+        + (repli ? ' ' + phrase((precedents.length > 1 ? 'Derniers jours complets affichés : ' : 'Dernier jour complet affiché : ')
+          + plage(precedents[0].jour, precedents[precedents.length - 1].jour, true)) : '') }));
     }
 
     var traces = repli ? precedents : complets;
     if (traces.length && toutesNulles([{ valeurs: traces.map(function (j) { return j.taux; }) }])) {
       ctx.corps.appendChild(el('p', { class: 'op-note' }, 'Conversion après essai gratuit : ', nd(), '.'));
     } else if (traces.length) {
-      graphique(ctx, 'Conversion après essai gratuit par jour d’inscription, ' + (repli ? d.precedente.libelle : d.periode.libelle), {
+      graphique(ctx, 'Conversion après essai gratuit par jour d’inscription, '
+        + (repli ? plage(precedents[0].jour, precedents[precedents.length - 1].jour) : d.periode.libelle), {
         type: 'line',
         data: {
           labels: traces.map(function (j) { return jourMois(j.jour); }),
           datasets: [serieLigne('Conversion', C.bleu, traces.map(function (j) { return j.taux; }), { sansPoints: traces.length > 45 })]
         },
         options: optionsGraphique({
+          decimales: true,
           format: function (v) { return valeurTexte(v, 'pct'); },
-          formatAxe: function (v) { return nombre(v, 0) + NBSP + '%'; },
+          formatAxe: function (v) { return nombre(v, decimalesAxe(v)) + NBSP + '%'; },
           centre: traces.length < 3,
           titreInfobulle: function (i) { return 'Inscrits du ' + dateCourte(traces[i].jour); }
         })
@@ -1338,13 +1470,13 @@
     var modele = modeleConversion(d, repli);
     if (modele.lignes.length) {
       ctx.corps.appendChild(tableau(modele, { cadre: 'op-table-cadre--haut op-table-cadre--moyen', classe: 'op-table--serre', largeurMin: 420,
-        legende: 'Conversion après essai gratuit' + (repli ? ', ' + d.precedente.libelle : '') }));
+        legende: 'Conversion après essai gratuit' + (repli ? ', ' + plage(precedents[0].jour, precedents[precedents.length - 1].jour) : '') }));
     }
     ctx.corps.appendChild(el('p', { class: 'op-note', text: 'Conversion : nouveaux abonnés facturés au moins une fois en '
       + (d.fenetre_jours || 7) + ' jours. Un jour d’inscription s’affiche au bout de ' + (d.maturite_jours || 8) + ' jours.' }));
     if (modele.lignes.length) {
       boutonCsv(ctx, function () { return modeleConversion(d, repli); },
-        repli ? d.precedente.debut + '_' + d.precedente.fin + (d.offre && d.offre !== 'Toutes' ? '_offre-' + slug(d.offre) : '') : suffixePeriode(d, true));
+        repli ? precedents[0].jour + '_' + precedents[precedents.length - 1].jour + (d.offre && d.offre !== 'Toutes' ? '_offre-' + slug(d.offre) : '') : suffixePeriode(d, true));
     }
   }
 
@@ -1365,7 +1497,7 @@
     if (montants) { variation.push({ v: v.montant_tnd, t: 'var_pct' }); }
     variation.push({ v: v.taux_reussite, t: 'var_points' });
     var colonnes = [{ titre: 'Jour, avant ' + heureTexte(d.heure) }, { titre: 'Réussis', type: 'nombre' }, { titre: 'Échoués', type: 'nombre' }];
-    if (montants) { colonnes.push({ titre: 'Montant (TND)', type: 'tnd' }); }
+    if (montants) { colonnes.push({ titre: 'Montant (TND)', csv: 'Montant (TND, TTC avant partage avec l\'opérateur)', type: 'tnd' }); }
     colonnes.push({ titre: 'Taux de réussite', csv: 'Taux de réussite (%)', type: 'pct' });
     var lignes = [];
     if (parRole.aujourdhui) { lignes.push(ligne(parRole.aujourdhui, 'Aujourd’hui')); }
@@ -1373,29 +1505,81 @@
     return { colonnes: colonnes, lignes: lignes, pied: [variation] };
   }
 
+  /** Message de l'API quand la base source est en retard (blocs calculés en direct). */
+  function bandeauSource(d) {
+    var source = d && d.source;
+    if (!source || !source.message) { return null; }
+    return el('p', { class: 'op-bandeau op-bandeau--source', role: 'note' }, icone('alerte', 14), ' ' + source.message);
+  }
+
+  /** « Source à jour jusqu'à 15 h 27 » (avec le jour si ce n'est pas aujourd'hui). */
+  function fraicheurTexte(d) {
+    var source = d && d.source;
+    var m = source ? /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/.exec(source.a_jour_jusqua || '') : null;
+    if (!m) { return null; }
+    return 'Source à jour jusqu’à ' + (m[1] === d.aujourdhui ? '' : 'au ' + jourMois(m[1]) + ', ') + heureTexte(m[2]) + '.';
+  }
+
+  var DELAI_SAISIE_HEURE = 1000;   // pause après la dernière modification de l'heure avant de recharger
+
+  /**
+   * Ligne de saisie de l'heure du bloc 12, créée une seule fois (data-op-fixe) : elle n'est pas
+   * reconstruite quand les chiffres du bloc sont rafraîchis. Le bloc est rechargé à la sortie du
+   * champ, sur Entrée, ou après une pause : jamais entre la saisie des heures et celle des minutes.
+   */
+  function ligneSaisieHeure(valeur) {
+    var minuterie = null;
+    var saisie = el('input', { type: 'time', id: 'op-heure', class: 'op-saisie', value: valeur || '', step: 60, 'aria-describedby': 'op-erreur-heure' });
+    var demander = function (toutDeSuite) {
+      clearTimeout(minuterie);
+      var heure = /^\d{2}:\d{2}/.test(saisie.value) ? saisie.value.slice(0, 5) : null;
+      if (!heure || heure === S.heureDemandee) { return; }   // saisie incomplète, ou heure déjà demandée
+      // Champ seulement traversé au clavier : l'heure proposée par le serveur n'a pas été modifiée.
+      if (!S.heureDemandee && heure === saisie.getAttribute('data-op-defaut')) { return; }
+      S.heure = heure;
+      var lancer = function () {
+        if (S.heureDemandee === heure) { return; }
+        S.heureDemandee = heure;
+        charger('prelevements_matin');
+      };
+      if (toutDeSuite) { lancer(); } else { minuterie = setTimeout(lancer, DELAI_SAISIE_HEURE); }
+    };
+    saisie.addEventListener('input', function () { demander(false); });
+    saisie.addEventListener('change', function () { demander(false); });
+    saisie.addEventListener('blur', function () { demander(true); });
+    saisie.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); demander(true); }
+    });
+    return el('div', { class: 'op-ligne-saisie', 'data-op-fixe': true },
+      el('label', { class: 'op-champ', for: 'op-heure' }, 'Heure de comparaison', saisie),
+      el('span', { class: 'op-note', text: 'Seul bloc qui montre la journée en cours.' }));
+  }
+
   function rendrePrelevements(ctx) {
     var d = ctx.d;
     var erreur = ctx.src.erreurs && ctx.src.erreurs.heure ? ctx.src.erreurs.heure[0] : null;
-    var saisie = el('input', {
-      type: 'time', id: 'op-heure', class: 'op-saisie', value: S.heure || d.heure || '', step: 60,
-      'aria-describedby': 'op-erreur-heure', 'aria-invalid': erreur ? 'true' : 'false',
-      on: { change: function () {
-        var valeur = saisie.value;
-        if (!/^\d{2}:\d{2}/.test(valeur)) { return; }
-        S.heure = valeur.slice(0, 5);
-        clearTimeout(rendrePrelevements.minuterie);
-        rendrePrelevements.minuterie = setTimeout(function () { charger('prelevements_matin'); }, DELAI_FILTRES);
-      } }
-    });
-    ctx.corps.appendChild(el('div', { class: 'op-ligne-saisie' },
-      el('label', { class: 'op-champ', for: 'op-heure' }, 'Heure de comparaison', saisie),
-      el('span', { class: 'op-note', text: 'Seul bloc qui montre la journée en cours.' })));
+    var saisie = ctx.corps.querySelector('#op-heure');
+    if (!saisie) {
+      ctx.corps.insertBefore(ligneSaisieHeure(S.heure || d.heure), ctx.corps.firstChild);
+      saisie = ctx.corps.querySelector('#op-heure');
+    } else if (document.activeElement !== saisie && !S.heure && d.heure) {
+      saisie.value = d.heure;                     // heure par défaut du serveur, tant que rien n'a été saisi
+    }
+    if (!S.heure && d.heure) { saisie.setAttribute('data-op-defaut', d.heure); }
+    saisie.setAttribute('aria-invalid', erreur ? 'true' : 'false');
     ctx.corps.appendChild(el('p', { class: 'op-erreur', id: 'op-erreur-heure', role: 'alert', hidden: !erreur, text: erreur || '' }));
     if (d.heure_plafonnee) {
       ctx.corps.appendChild(el('p', { class: 'op-note', text: 'Heure ramenée à ' + heureTexte(d.heure) + ' : la comparaison ne dépasse pas l’heure actuelle.' }));
     }
+    ajouter(ctx.corps, bandeauSource(d));
     ctx.corps.appendChild(tableau(modelePrelevements(d), { cadre: 'op-table-cadre--pile', classe: 'op-table--pile', largeurMin: 0, legende: 'Prélèvements du matin, aujourd’hui et hier à la même heure' }));
+    // Les montants portent toujours leur mention (cahier des charges, 9).
+    if (!S.masque) {
+      ctx.corps.appendChild(el('p', { class: 'op-note', text: 'Montant ' + (d.mention_revenus || S.boot.mention_revenus) + '.' }));
+    }
     (d.notes || []).forEach(function (note) { ctx.corps.appendChild(el('p', { class: 'op-note', text: note })); });
+    var fraicheur = d.source && d.source.message ? null : fraicheurTexte(d);   // le bandeau « source en retard » le dit déjà
+    if (fraicheur) { ctx.corps.appendChild(el('p', { class: 'op-note op-fraicheur', text: fraicheur })); }
     boutonCsv(ctx, function () { return modelePrelevements(d); }, d.aujourdhui + '_avant-' + String(d.heure || '').replace(':', 'h'));
   }
 
@@ -1415,6 +1599,7 @@
 
   function rendreMarchands(ctx) {
     var d = ctx.d;
+    ajouter(ctx.corps, bandeauSource(d));
     if (!(d.marchands || []).length) {
       ctx.corps.appendChild(el('p', { class: 'op-note', text: 'Aucune remise utilisée sur la période.' }));
     } else {
@@ -1434,6 +1619,7 @@
 
   function rendreCategories(ctx) {
     var d = ctx.d, categories = d.categories || [];
+    ajouter(ctx.corps, bandeauSource(d));
     if (!categories.length) {
       ctx.corps.appendChild(el('p', { class: 'op-note', text: 'Aucune remise utilisée sur la période.' }));
       return;
@@ -1482,6 +1668,7 @@
 
   function rendreMigration(ctx) {
     var d = ctx.d;
+    ajouter(ctx.corps, bandeauSource(d));
     ctx.corps.appendChild(el('ul', { class: 'op-controles' }, (d.controles || []).map(function (c) {
       return el('li', { class: 'op-controle', 'data-op-statut': c.statut },
         el('span', { class: 'op-controle-code', text: c.code }),
@@ -1522,13 +1709,26 @@
   // En-tête et filtres
   // ====================================================================
 
+  /**
+   * « · calculées à 00 h 30 » : heure réelle du calcul (op_kpi_jour.calcule_le), jamais l'heure
+   * prévue. Le jour est ajouté quand ce n'est pas le lendemain du dernier jour enregistré
+   * (jour rattrapé plus tard, historique chargé en une fois). Vide si l'heure n'est pas connue.
+   */
+  function calculTexte(dernierJour, calculeLe) {
+    var m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/.exec(calculeLe || '');
+    if (!m) { return ''; }
+    var j = decoupe(dernierJour);
+    var lendemain = new Date(Date.UTC(j.a, j.m - 1, j.j + 1)).toISOString().slice(0, 10);
+    return ' · calculées ' + (m[1] === lendemain ? '' : 'le ' + dateCourte(m[1]) + ' ') + 'à ' + heureTexte(m[2], true);
+  }
+
   function majEntete() {
     var src = S.sources.synthese, d = src.donnees, boot = S.boot;
     var arrete = $('op-arrete'), comparaison = $('op-comparaison'), resume = $('op-resume');
     if (!d) { return; }
     if (arrete) {
       arrete.textContent = d.dernier_jour_enregistre
-        ? 'Données arrêtées au ' + dateCourte(d.dernier_jour_enregistre) + ' · calculées à ' + heureTexte(boot.heure_calcul, true)
+        ? 'Données arrêtées au ' + dateCourte(d.dernier_jour_enregistre) + calculTexte(d.dernier_jour_enregistre, d.calcule_le)
         : 'Aucun chiffre enregistré pour l’instant';
     }
     var phrase = d.comparaison && d.comparaison.comparable
@@ -1844,7 +2044,25 @@
     return el('tr', null, el('td', { colspan: colonnes }, reessayer ? etatErreur(message, reessayer) : el('span', { class: 'op-attente', text: message })));
   }
 
+  /**
+   * Reconstruit les lignes d'un tableau des réglages sans faire perdre la saisie en cours : si le
+   * focus est dans une de ses lignes, il y est remis (même champ, même texte en cours de frappe).
+   */
+  function avecSaisieConservee(corps, reconstruire) {
+    var actif = document.activeElement;
+    var saisie = actif && actif.id && corps.contains(actif) ? { id: actif.id, texte: actif.type === 'checkbox' ? null : actif.value } : null;
+    reconstruire();
+    var champ = saisie ? $(saisie.id) : null;
+    if (!champ) { return; }
+    if (saisie.texte !== null && saisie.texte !== undefined) { champ.value = saisie.texte; }
+    champ.focus();
+  }
+
   function rendreSeuils(p) {
+    avecSaisieConservee($('op-seuils-corps'), function () { construireSeuils(p); });
+  }
+
+  function construireSeuils(p) {
     var corps = $('op-seuils-corps');
     vider(corps);
     S.reglages.seuils = p.seuils;
@@ -1902,7 +2120,8 @@
       etatReglages('');
       ecrire(methode, url, corps).then(function (r) {
         if (r.ok && r.corps && r.corps.communications) {
-          rendreCommunications(r.corps.communications);
+          // Seule la ligne concernée est refaite : les autres gardent ce qui y est en cours de saisie.
+          rendreCommunications(r.corps.communications, { ecrite: cle, conserver: true });
           etatReglages(succes);
           S.perime = true;
         } else {
@@ -1912,14 +2131,19 @@
       });
     };
     var actions = nouveau
-      ? [el('button', { type: 'button', class: 'op-btn op-btn--moyen op-btn--plein', on: { click: function () {
+      ? [el('button', { type: 'button', class: 'op-btn op-btn--moyen op-btn--plein', 'data-op-action': 'ajouter', on: { click: function () {
           envoyer('POST', S.boot.urls.communications, valeurs(), 'Date de communication ajoutée.');
         } } }, 'Ajouter'),
-        el('button', { type: 'button', class: 'op-btn op-btn--moyen', on: { click: function () { tr.parentNode.removeChild(tr); $('op-comms-ajouter').focus(); } } }, 'Annuler')]
-      : [el('button', { type: 'button', class: 'op-btn op-btn--moyen', 'aria-label': 'Enregistrer ' + c.libelle, on: { click: function () {
+        el('button', { type: 'button', class: 'op-btn op-btn--moyen', 'data-op-action': 'annuler', on: { click: function () {
+          var corpsTable = tr.parentNode;
+          corpsTable.removeChild(tr);
+          if (!corpsTable.querySelector('[data-op-comm]')) { corpsTable.appendChild(ligneMessage(4, 'Aucune date de communication.')); }
+          $('op-comms-ajouter').focus();
+        } } }, 'Annuler')]
+      : [el('button', { type: 'button', class: 'op-btn op-btn--moyen', 'data-op-action': 'enregistrer', 'aria-label': 'Enregistrer ' + c.libelle, on: { click: function () {
           envoyer('PUT', S.boot.urls.communications + '/' + encodeURIComponent(c.id), valeurs(), 'Date de communication enregistrée.');
         } } }, 'Enregistrer'),
-        el('button', { type: 'button', class: 'op-btn op-btn--moyen op-btn--danger', 'aria-label': 'Supprimer ' + c.libelle, on: { click: function () {
+        el('button', { type: 'button', class: 'op-btn op-btn--moyen op-btn--danger', 'data-op-action': 'supprimer', 'aria-label': 'Supprimer ' + c.libelle, on: { click: function () {
           if (!window.confirm('Supprimer la date de communication « ' + c.libelle + ' » ?')) { return; }
           envoyer('DELETE', S.boot.urls.communications + '/' + encodeURIComponent(c.id), undefined, 'Date de communication supprimée.');
         } } }, 'Supprimer')];
@@ -1933,20 +2157,60 @@
     return tr;
   }
 
-  function rendreCommunications(liste) {
+  /**
+   * Met à jour les lignes des dates de communication d'après la liste du serveur.
+   *
+   * - options.ecrite : clé de la ligne qui vient d'être enregistrée, ajoutée ou supprimée : elle est refaite.
+   * - options.conserver : les autres lignes déjà affichées sont gardées telles quelles (saisie en cours
+   *   comprise) ; sans cette option (ouverture des réglages), seule la ligne qui a le focus est gardée.
+   * Le focus ne retombe jamais sur <body> : s'il était dans une ligne refaite, il va sur le même champ
+   * ou le même bouton de la nouvelle ligne, sinon sur « Ajouter une date ».
+   */
+  function rendreCommunications(liste, options) {
+    var o = options || {};
     var corps = $('op-comms-corps');
-    vider(corps);
-    if (!liste.length) { corps.appendChild(ligneMessage(4, 'Aucune date de communication.')); }
-    liste.forEach(function (c) { corps.appendChild(ligneCommunication(c)); });
+    var actif = document.activeElement;
+    var ligneActive = actif && corps.contains(actif) && actif.closest ? actif.closest('[data-op-comm]') : null;
+    var repere = ligneActive ? {
+      cle: ligneActive.getAttribute('data-op-comm'), champ: actif.getAttribute('data-op-champ'), action: actif.getAttribute('data-op-action')
+    } : null;
+
+    var existantes = {};
+    Array.prototype.forEach.call(corps.querySelectorAll('[data-op-comm]'), function (tr) { existantes[tr.getAttribute('data-op-comm')] = tr; });
+    var gardee = function (cle, tr) { return !!tr && cle !== o.ecrite && (o.conserver || tr === ligneActive); };
+
+    var ordre = liste.map(function (c) {
+      var cle = String(c.id);
+      return gardee(cle, existantes[cle]) ? existantes[cle] : ligneCommunication(c);
+    });
+    if (gardee('nouveau', existantes.nouveau)) { ordre.push(existantes.nouveau); }   // ajout en cours de saisie
+    if (!ordre.length) { ordre.push(ligneMessage(4, 'Aucune date de communication.')); }
+
+    Array.prototype.slice.call(corps.childNodes).forEach(function (noeud) { if (ordre.indexOf(noeud) === -1) { corps.removeChild(noeud); } });
+    ordre.forEach(function (tr, i) { if (corps.childNodes[i] !== tr) { corps.insertBefore(tr, corps.childNodes[i] || null); } });
+
+    if (!repere) { return; }
+    if (document.body.contains(actif)) {
+      if (document.activeElement !== actif) { actif.focus(); }   // ligne déplacée : le focus y revient
+      return;
+    }
+    var ligne = corps.querySelector('[data-op-comm="' + repere.cle + '"]');
+    var cible = ligne ? (repere.champ ? ligne.querySelector('[data-op-champ="' + repere.champ + '"]')
+      : ligne.querySelector('[data-op-action="' + (repere.action || 'enregistrer') + '"]')) : null;
+    (cible || $('op-comms-ajouter')).focus();
   }
 
   function rendreComptes(liste) {
+    avecSaisieConservee($('op-comptes-corps'), function () { construireComptes(liste); });
+  }
+
+  function construireComptes(liste) {
     var corps = $('op-comptes-corps');
     vider(corps);
     if (!liste.length) { corps.appendChild(ligneMessage(4, 'Aucun compte.')); }
     liste.forEach(function (u) {
       var texte = el('span', { text: u.masquer_revenus ? 'Revenus masqués' : 'Revenus visibles' });
-      var case_ = el('input', { type: 'checkbox', 'aria-label': 'Masquer les revenus pour ' + u.nom, 'data-op-compte': u.id });
+      var case_ = el('input', { type: 'checkbox', id: 'op-compte-' + u.id, 'aria-label': 'Masquer les revenus pour ' + u.nom, 'data-op-compte': u.id });
       case_.checked = !!u.masquer_revenus;
       case_.addEventListener('change', function () {
         var masquer = case_.checked;
@@ -2011,15 +2275,18 @@
     $('op-reglages-titre').focus();
   }
 
-  function fermerReglages() {
-    if (!$('op-reglages') || $('op-reglages').hidden) { return; }
+  function reglagesOuverts() { var vue = $('op-reglages'); return !!(vue && !vue.hidden); }
+
+  /** Revient au tableau de bord. sansFocus : fermeture provoquée par un export, le focus ne bouge pas. */
+  function fermerReglages(sansFocus) {
+    if (!reglagesOuverts()) { return; }
     $('op-reglages').hidden = true;
     $('op-vue-principale').hidden = false;
     $('op-btn-reglages').setAttribute('aria-expanded', 'false');
     tracerEnAttente();
     redimensionner();
     if (S.perime) { chargerTout(); }           // un réglage a changé : les chiffres sont rafraîchis
-    $('op-btn-reglages').focus();
+    if (sansFocus !== true) { $('op-btn-reglages').focus(); }
   }
 
   function lierReglages() {
@@ -2027,7 +2294,7 @@
     $('op-btn-reglages').addEventListener('click', function () {
       if ($('op-reglages').hidden) { ouvrirReglages(); } else { fermerReglages(); }
     });
-    $('op-reglages-retour').addEventListener('click', fermerReglages);
+    $('op-reglages-retour').addEventListener('click', function () { fermerReglages(); });
 
     $('op-seuils-enregistrer').addEventListener('click', function () {
       var seuils = {};
@@ -2089,10 +2356,34 @@
     bouton.setAttribute('aria-expanded', 'false');
   }
 
+  /**
+   * L'export porte toujours sur le tableau de bord : depuis l'écran des réglages (non exporté), on
+   * revient d'abord à la vue principale, sinon le document ne contiendrait que l'en-tête.
+   */
+  function revenirAuTableauDeBord() {
+    if (reglagesOuverts()) { fermerReglages(true); }
+  }
+
+  /** Appelle « suite » quand plus aucun bloc n'est en cours de chargement (au plus tard après 8 s). */
+  function quandCharge(suite) {
+    var debut = Date.now();
+    (function attendre() {
+      var enCours = Object.keys(S.sources).some(function (cle) { return S.sources[cle].statut === 'chargement'; });
+      if (!enCours || Date.now() - debut > 8000) { suite(); } else { setTimeout(attendre, 100); }
+    })();
+  }
+
   function preparerImpression() {
     if (!S.pret || !S.visible || S.exportEnCours) { return; }
     S.exportEnCours = true;
     fermerMenuExport();
+    revenirAuTableauDeBord();
+    // Format de la feuille : la règle @page ne peut pas être limitée à la rubrique dans la feuille de
+    // styles (elle s'appliquerait à l'impression de tous les onglets de la page). Elle n'existe donc
+    // que le temps d'imprimer la rubrique.
+    if (!$('op-page-impression')) {
+      document.head.appendChild(el('style', { id: 'op-page-impression', text: '@page { size: A4 portrait; margin: 12mm; }' }));
+    }
     racine.classList.add('op-export');
     racine.style.width = LARGEUR_IMPRESSION + 'px';
     // Un bloc reste entier sur sa page, sauf si son tableau est trop long pour tenir sur une feuille.
@@ -2107,6 +2398,8 @@
   }
 
   function terminerImpression() {
+    var regle = $('op-page-impression');
+    if (regle && regle.parentNode) { regle.parentNode.removeChild(regle); }
     if (!S.exportEnCours) { return; }
     S.exportEnCours = false;
     racine.classList.remove('op-export');
@@ -2115,11 +2408,14 @@
   }
 
   function exporterPdf() {
-    preparerImpression();
-    // L'impression est lancée après la mise en page à la largeur de la feuille.
-    setTimeout(function () {
-      try { window.print(); } finally { setTimeout(terminerImpression, 500); }
-    }, 60);
+    revenirAuTableauDeBord();
+    // L'impression est lancée quand les blocs ont fini de charger, après la mise en page à la largeur de la feuille.
+    quandCharge(function () {
+      preparerImpression();
+      setTimeout(function () {
+        try { window.print(); } finally { setTimeout(terminerImpression, 500); }
+      }, 60);
+    });
   }
 
   function chargerScript(url) {
@@ -2131,13 +2427,73 @@
     });
   }
 
+  var HAUTEUR_IMAGE_MAX = 14000;  // hauteur maximale du fichier PNG, en pixels (limites des navigateurs : 16 384 pour le plus strict)
+  var LIGNES_IMAGE = 40;          // lignes gardées d'un long tableau quand l'image complète dépasserait cette hauteur
+
+  /** Tableaux à défilement de la vue principale (ceux de « Voir les données » ne sont pas exportés). */
+  function longsTableaux(conteneur) {
+    return Array.prototype.filter.call(conteneur.querySelectorAll('.op-table-cadre--haut'), function (cadre) {
+      return !(cadre.closest && cadre.closest('.op-details')) && !!cadre.querySelector('table');
+    });
+  }
+
+  function lignesDuCorps(table) {
+    var lignes = [];
+    Array.prototype.forEach.call(table.tBodies, function (corps) { Array.prototype.push.apply(lignes, corps.rows); });
+    return lignes;
+  }
+
+  /**
+   * Hauteur qu'aura la rubrique dans l'image : dans l'image, les tableaux à défilement sont dépliés.
+   * abrege : les longs tableaux sont ramenés à LIGNES_IMAGE lignes.
+   */
+  function hauteurImage(abrege) {
+    var hauteur = (racine.scrollHeight || 1) + 40;
+    longsTableaux(racine).forEach(function (cadre) {
+      if (cadre.offsetParent === null) { return; }
+      var table = cadre.querySelector('table');
+      var deplie = table.offsetHeight;
+      var lignes = lignesDuCorps(table).length;
+      if (abrege && lignes > LIGNES_IMAGE) { deplie -= (lignes - LIGNES_IMAGE - 1) * (table.offsetHeight / Math.max(1, table.rows.length)); }
+      hauteur += Math.max(0, deplie - cadre.clientHeight);
+    });
+    return hauteur;
+  }
+
+  /** Dans la copie exportée : ne garde que les LIGNES_IMAGE dernières lignes des longs tableaux, et le dit. */
+  function abregerTableaux(conteneur) {
+    longsTableaux(conteneur).forEach(function (cadre) {
+      var table = cadre.querySelector('table');
+      var lignes = lignesDuCorps(table);
+      if (lignes.length <= LIGNES_IMAGE) { return; }
+      var retirees = lignes.slice(0, lignes.length - LIGNES_IMAGE);
+      var document_ = table.ownerDocument;
+      var note = document_.createElement('tr');
+      var cellule = document_.createElement('td');
+      note.className = 'op-ligne-abregee';
+      cellule.colSpan = table.rows[0] ? table.rows[0].cells.length : 1;
+      cellule.textContent = 'Tableau abrégé dans l’image : les ' + retirees.length + ' lignes précédentes sont dans l’export CSV du bloc.';
+      note.appendChild(cellule);
+      var premiere = lignes[lignes.length - LIGNES_IMAGE];
+      premiere.parentNode.insertBefore(note, premiere);
+      retirees.forEach(function (tr) { tr.parentNode.removeChild(tr); });
+    });
+  }
+
   function exporterImage() {
     fermerMenuExport();
+    revenirAuTableauDeBord();
     annoncer('Préparation de l’image…');
+    var abrege = false;
     var pret = typeof window.html2canvas === 'function' ? Promise.resolve() : chargerScript(racine.getAttribute('data-op-html2canvas'));
     return pret.then(function () {
-      var hauteur = racine.scrollHeight || 1;
-      var echelle = Math.max(0.5, Math.min(2, 14000 / hauteur));
+      return new Promise(function (resoudre) { quandCharge(resoudre); });
+    }).then(function () {
+      // La hauteur est estimée tableaux dépliés (comme dans l'image), pas sur la page telle qu'affichée.
+      // Si l'image complète ne tient pas à taille réelle sous la hauteur maximale, les longs tableaux
+      // sont abrégés ; l'échelle garantit ensuite que le fichier reste sous cette hauteur.
+      abrege = hauteurImage(false) > HAUTEUR_IMAGE_MAX;
+      var echelle = Math.max(0.5, Math.min(2, HAUTEUR_IMAGE_MAX / hauteurImage(abrege)));
       return window.html2canvas(racine, {
         backgroundColor: '#F4F5F7',
         scale: echelle,
@@ -2145,7 +2501,9 @@
         useCORS: true,
         onclone: function (copie) {
           var r = copie.getElementById('op-root');
-          if (r) { r.classList.add('op-export', 'op-export-image'); }
+          if (!r) { return; }
+          r.classList.add('op-export', 'op-export-image');
+          if (abrege) { abregerTableaux(r); }
         }
       });
     }).then(function (canvas) {
@@ -2154,7 +2512,7 @@
       });
     }).then(function (blob) {
       telecharger(blob, 'ooredoo-privileges_' + (S.filtres.debut || '') + '_' + (S.filtres.fin || '') + '.png');
-      annoncer('Image enregistrée.');
+      annoncer('Image enregistrée.' + (abrege ? ' Les longs tableaux y sont abrégés à leurs ' + LIGNES_IMAGE + ' dernières lignes ; le détail complet est dans les exports CSV.' : ''));
       return blob;
     }).catch(function (erreur) {
       if (window.console && console.warn) { console.warn('Ooredoo Privilèges : export en image impossible.', erreur); }
@@ -2290,22 +2648,28 @@
     if (e.detail && e.detail.tab === ONGLET) { activer(); } else { desactiver(); }
   });
 
-  // Les raccourcis clavier de la page hôte (1 à 5, D, E, H, ?) ne doivent pas agir pendant qu'on
-  // utilise la rubrique : on les arrête avant eux, sans gêner la saisie dans les champs.
+  // Les raccourcis clavier à une touche de la page hôte (1 à 5 : changer d'onglet ; D, E, H, ?) ne
+  // doivent pas agir tant que la rubrique est affichée, où que soit le focus : une frappe destinée à
+  // un champ de la rubrique ne doit jamais changer d'onglet ni ouvrir une fenêtre de la page.
+  // Ils sont arrêtés avant la page hôte, sans gêner la saisie (la touche reste saisie dans le champ).
   document.addEventListener('keydown', function (e) {
     if (!S.visible || e.ctrlKey || e.metaKey || e.altKey) { return; }
-    var cible = e.target;
-    var dansLaRubrique = !!(racine && cible && cible.nodeType === 1 && racine.contains(cible));
-    var touche = String(e.key || '').toLowerCase();
-    if ((dansLaRubrique && /^[1-5deh?]$/.test(touche)) || /^[de]$/.test(touche)) { e.stopPropagation(); }
+    if (/^[1-5deh?]$/.test(String(e.key || '').toLowerCase())) { e.stopPropagation(); }
   }, true);
 
   window.addEventListener('hashchange', function () { if (lienDirect()) { ouvrir(); } });
 
-  if (lienDirect()) {
-    if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', ouvrir); }
-    else { setTimeout(ouvrir, 0); }
+  // À l'exécution du script (différée), l'onglet peut déjà être affiché : lien direct, ou onglet
+  // cliqué pendant que la page finissait de se charger (l'événement « dashboard:tab » est alors
+  // passé avant que l'écouteur ci-dessus existe). Dans les deux cas la rubrique démarre.
+  function demarrer() {
+    var panneau = document.getElementById(ONGLET);
+    if (S.visible || !panneau) { return; }
+    if (panneau.classList.contains('active')) { activer(); }
+    else if (lienDirect()) { ouvrir(); }
   }
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', demarrer); }
+  else { setTimeout(demarrer, 0); }
 
   window.OoredooPrivileges = {
     ouvrir: ouvrir,

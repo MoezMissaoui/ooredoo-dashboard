@@ -21,7 +21,13 @@ return [
 
     // Connexion Laravel qui porte les tables source (transactions_history, client_abonnement...).
     // null = connexion par défaut. Exemple : OP_SOURCE_DB_CONNECTION=clubprivileges_source.
+    // En production, la source recommandée est le réplica en lecture seule (voir docs/ooredoo-privileges/README.md, 6.1).
     'connexion_source' => env('OP_SOURCE_DB_CONNECTION'),
+
+    // Fraîcheur de la source : au-delà de ce nombre de minutes sans nouvelle ligne dans
+    // transactions_history, les blocs calculés en direct affichent « source en retard ».
+    // Sur le réplica, aucun quart d'heure sans ligne n'a été observé (10 au 24 décembre 2026).
+    'source' => ['retard_minutes' => (int) env('OP_SOURCE_RETARD_MINUTES', 20)],
 
     // Bascule de la facturation TIMWE -> Playholding (heure de Tunis).
     'migration_le' => '2026-12-23 16:00:00',
@@ -72,6 +78,10 @@ return [
     // Contrôles de la migration (bloc 15) : délai maximal d'une requête, en secondes (0 = sans limite).
     // Au-delà, le contrôle est « indisponible » au lieu de bloquer la page.
     'controles' => ['delai_secondes' => (int) env('OP_CONTROLES_DELAI', 12)],
+
+    // Blocs calculés en direct (12 à 15) : nombre maximal d'appels par minute et par compte.
+    // Chaque appel sur une période nouvelle lance des requêtes sur la base source.
+    'limite_direct_par_minute' => (int) env('OP_LIMITE_DIRECT', 60),
 
     // Opérateurs dont les comptes peuvent accéder au dashboard.
     'operateurs_autorises' => '/timwe|ooredoo|playholding/i',

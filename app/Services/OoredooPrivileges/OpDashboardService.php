@@ -251,7 +251,7 @@ class OpDashboardService
      *   raccourci: string|null, offre: string,
      *   comparaison: array{comparable: bool, message: string|null, motif: string|null},
      *   jours_manquants: list<string>, jours_manquants_precedents: list<string>,
-     *   dernier_jour_enregistre: string|null,
+     *   dernier_jour_enregistre: string|null, calcule_le: string|null,
      *   alertes: list<array<string, mixed>>, indicateurs: list<array<string, mixed>>,
      *   autres: list<array<string, mixed>>,
      *   detail: array{jours: list<array<string, mixed>>, total: array<string, int|float|null>,
@@ -302,9 +302,12 @@ class OpDashboardService
             $actifs[] = ['offre' => $nom, 'valeurs' => $serieActifs];
         }
 
-        // Dernier jour enregistré pour l'offre : dit jusqu'où vont les chiffres quand des jours manquent.
-        $dernierJour = OpKpiJour::query()->where('offre', $offre)->max('jour');
-        $dernierJour = $dernierJour === null ? null : substr((string) $dernierJour, 0, 10);
+        // Dernier jour enregistré pour l'offre : dit jusqu'où vont les chiffres quand des jours manquent,
+        // et quand ils ont réellement été calculés (op_kpi_jour.calcule_le, heure de Tunis) : un jour
+        // reporté puis enregistré à la main, ou un chargement d'historique, ne sont pas calculés à 00 h 30.
+        $derniere = OpKpiJour::query()->toBase()->where('offre', $offre)->orderByDesc('jour')->first(['jour', 'calcule_le']);
+        $dernierJour = $derniere === null ? null : substr((string) $derniere->jour, 0, 10);
+        $calculeLe = $derniere === null || $derniere->calcule_le === null ? null : substr((string) $derniere->calcule_le, 0, 19);
 
         return [
             'periode' => $periode->toArray(),
@@ -315,6 +318,7 @@ class OpDashboardService
             'jours_manquants' => $calcul['jours_manquants'],
             'jours_manquants_precedents' => $calcul['jours_manquants_precedents'],
             'dernier_jour_enregistre' => $dernierJour,
+            'calcule_le' => $calculeLe,
             'alertes' => $calcul['alertes'],
             'indicateurs' => $calcul['indicateurs'],
             'autres' => $autres,
@@ -608,7 +612,7 @@ class OpDashboardService
      *   lignes?: list<array{role: string, jour: string, reussis: int, echoues: int|null,
      *                       montant_tnd: float, taux_reussite: float|null}>,
      *   variation?: array{reussis: float|null, echoues: float|null, montant_tnd: float|null, taux_reussite: float|null},
-     *   notes?: list<string>, genere_le?: string
+     *   notes?: list<string>, source?: array<string, mixed>, genere_le?: string
      * }
      */
     public function prelevementsMatin(string $offre, ?string $heure = null): array
@@ -647,6 +651,8 @@ class OpDashboardService
                 }
 
                 return [
+                    // Fraîcheur de la source : la ligne « aujourd'hui » ne peut pas aller plus loin qu'elle.
+                    'source' => $this->fraicheurSource($aujourdhui.' '.$effective.':00', 'matin'),
                     'lignes' => [['role' => 'veille'] + $veille, ['role' => 'aujourdhui'] + $jour],
                     'variation' => [
                         'reussis' => OpIndicateurs::variation($jour['reussis'], $veille['reussis']),
@@ -681,7 +687,7 @@ class OpDashboardService
      *                             variation: float|null, unite_variation: string, clients: int, clients_precedent: int|null},
      *   marchands?: list<array{rang: int, marchand: string, categorie: string, remises: int, clients: int}>,
      *   categories?: list<array{categorie: string, remises: int, clients: int, precedent: int|null, variation: float|null}>,
-     *   genere_le?: string
+     *   source?: array<string, mixed>, genere_le?: string
      * }
      */
     public function usage(OpPeriode $periode): array
@@ -744,6 +750,7 @@ class OpDashboardService
                         return ['rang' => ++$rang] + $marchand;
                     }, $marchands),
                     'categories' => $lignes,
+                    'source' => $this->fraicheurSource(OpSource::decaler($periode->fin(), 1).' 00:00:00', 'periode'),
                     'genere_le' => $this->horodatage(),
                 ];
             }
@@ -772,7 +779,7 @@ class OpDashboardService
      *   controles: list<array{code: string, libelle: string, valeur: int|null, statut: string,
      *                         statut_libelle: string, note: string|null}>,
      *   resume: array{conformes: int, a_verifier: int, indisponibles: int},
-     *   genere_le: string
+     *   source: array<string, mixed>, genere_le: string
      * }
      */
     public function migration(OpPeriode $periode): array
@@ -861,6 +868,7 @@ class OpDashboardService
                 'a_verifier' => $statuts[self::A_VERIFIER] ?? 0,
                 'indisponibles' => $statuts[self::INDISPONIBLE] ?? 0,
             ],
+            'source' => $this->fraicheurSource(OpSource::decaler($periode->fin(), 1).' 00:00:00', 'periode'),
             'genere_le' => $this->horodatage(),
         ];
 
@@ -950,6 +958,106 @@ class OpDashboardService
         }
 
         return ['disponible' => true, 'message' => null] + $resultat;
+    }
+
+    /**
+     * Fraîcheur de la base source pour un bloc calculé en direct : horodatage de la dernière ligne
+     * reçue dans transactions_history, retard par rapport à maintenant, et couverture de ce que
+     * le bloc mesure.
+     *
+     * La source peut être une copie synchronisée de temps en temps (OP_SOURCE_DB_CONNECTION vide) :
+     * sans cette information, un chiffre calculé sur une copie en retard ressemble à une vraie baisse.
+     *
+     * @param  string  $jusqua  instant ('Y-m-d H:i:s', Tunis) que la source doit avoir atteint pour
+     *                          que le bloc soit complet
+     * @param  string  $portee  'matin' (bloc 12 : aujourd'hui avant une heure) ou 'periode' (jours entiers)
+     * @return array{a_jour_jusqua: string|null, retard_minutes: int|null, seuil_minutes: int,
+     *               en_retard: bool, couvre: bool|null, message: string|null}
+     *               couvre = null si la fraîcheur n'a pas pu être lue ; message = texte à afficher, ou null
+     */
+    private function fraicheurSource(string $jusqua, string $portee): array
+    {
+        $seuil = max(1, (int) ($this->config['source']['retard_minutes'] ?? 20));
+        $inconnue = [
+            'a_jour_jusqua' => null, 'retard_minutes' => null, 'seuil_minutes' => $seuil,
+            'en_retard' => false, 'couvre' => null, 'message' => null,
+        ];
+
+        try {
+            $derniere = $this->source->derniereActivite();
+        } catch (Throwable $e) {
+            $this->signaler('fraicheur_source', $e);
+
+            return $inconnue;
+        }
+
+        if ($derniere === null) {
+            return ['en_retard' => true, 'couvre' => false, 'message' => 'La base source ne contient aucune ligne : les chiffres de ce bloc ne peuvent pas être calculés.'] + $inconnue;
+        }
+
+        $fuseau = OpPeriode::fuseau();
+        $maintenant = CarbonImmutable::now($fuseau);
+        try {
+            $instant = CarbonImmutable::createFromFormat('Y-m-d H:i:s', substr($derniere, 0, 19), $fuseau);
+            $limite = CarbonImmutable::createFromFormat('Y-m-d H:i:s', $jusqua, $fuseau);
+        } catch (Throwable $e) {
+            return $inconnue;
+        }
+        if (! $instant instanceof CarbonImmutable || ! $limite instanceof CarbonImmutable) {
+            return $inconnue;
+        }
+
+        $retard = max(0, (int) floor(($maintenant->getTimestamp() - $instant->getTimestamp()) / 60));
+        $enRetard = $retard > $seuil;
+        // Le bloc est complet si la source a atteint l'instant mesuré, à la tolérance près
+        // (la toute dernière ligne précède toujours un peu l'instant présent).
+        $couvre = $portee === 'matin'
+            ? $instant->getTimestamp() >= $limite->getTimestamp() - $seuil * 60
+            : $instant->getTimestamp() >= $limite->getTimestamp();
+
+        $quand = ($instant->format('Y-m-d') === $maintenant->format('Y-m-d') ? '' : 'le '.$instant->format('d/m/Y').' ')
+            .'à '.self::heureCourte($instant->format('H:i'));
+        $message = null;
+        if ($portee === 'matin' && $enRetard) {
+            $message = 'Source en retard : dernière ligne reçue '.$quand.' (il y a '.self::dureeCourte($retard).'). '
+                .($couvre
+                    ? 'La comparaison avant '.self::heureCourte($limite->format('H:i')).' n\'est pas touchée.'
+                    : 'Les chiffres d\'aujourd\'hui s\'arrêtent à cette heure, ceux d\'hier vont jusqu\'à '
+                        .self::heureCourte($limite->format('H:i')).' : aujourd\'hui est sous-estimé.');
+        } elseif ($portee === 'periode' && ! $couvre) {
+            $message = 'Source en retard : dernière ligne reçue '.$quand
+                .'. La fin de la période n\'y est pas encore arrivée en entier : les chiffres de ce bloc sont incomplets.';
+        }
+
+        return [
+            'a_jour_jusqua' => $instant->format('Y-m-d H:i:s'),
+            'retard_minutes' => $retard,
+            'seuil_minutes' => $seuil,
+            'en_retard' => $enRetard,
+            'couvre' => $couvre,
+            'message' => $message,
+        ];
+    }
+
+    /** « 15 h 27 », « 9 h ». */
+    private static function heureCourte(string $hhmm): string
+    {
+        [$h, $m] = array_pad(explode(':', $hhmm), 2, '00');
+
+        return ((int) $h).' h'.($m === '00' ? '' : ' '.$m);
+    }
+
+    /** « 12 min », « 2 h 05 », « 3 jours ». */
+    private static function dureeCourte(int $minutes): string
+    {
+        if ($minutes < 60) {
+            return $minutes.' min';
+        }
+        if ($minutes < 2880) {
+            return intdiv($minutes, 60).' h '.str_pad((string) ($minutes % 60), 2, '0', STR_PAD_LEFT);
+        }
+
+        return intdiv($minutes, 1440).' jours';
     }
 
     /**

@@ -14,9 +14,12 @@
 /* ---------- Onglet affiché : éléments globaux de la page hôte ---------- */
 body.op-tab-active { background: #F4F5F7; }
 html.op-onglet { background: #F4F5F7; }
+/* Le rafraîchissement automatique de la page hôte (toutes les 5 minutes) ne doit rien afficher par-dessus la rubrique. */
 body.op-tab-active .enhanced-filters-bar,
 body.op-tab-active #loading-overlay,
 body.op-tab-active .loading-overlay,
+body.op-tab-active #progressive-loading,
+body.op-tab-active #optimization-message,
 body.op-tab-active .notification { display: none !important; }
 html.op-modale { overflow: hidden; }
 
@@ -338,6 +341,19 @@ html.op-modale { overflow: hidden; }
 #ooredoo-privileges .op-bandeau {
   padding: 10px 12px; border-radius: 8px; background: #FFF1DC; color: #6B3A00; font-size: 13px;
 }
+#ooredoo-privileges .op-bandeau--source { display: flex; gap: 8px; align-items: flex-start; }
+#ooredoo-privileges .op-bandeau--source .op-ico { flex: 0 0 auto; margin-top: 2px; color: #8A4B00; }
+/* Dates de communication numérotées, affichées sous le bloc 10 quand les étiquettes ne tiennent pas sur le graphique */
+#ooredoo-privileges .op-root ol.op-reperes-liste:not(.op-sr) {
+  display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 0 0 0 22px;
+  color: #3B4350; font-size: 12px; list-style: decimal;
+}
+#ooredoo-privileges .op-root ol.op-reperes-liste:not(.op-sr) li { margin: 0 14px 0 0; padding: 0; list-style: decimal; }
+#ooredoo-privileges .op-root .op-ligne-abregee td {
+  color: #566070; font-style: italic; font-weight: 400; text-align: left; white-space: normal; background: #F7F8FA;
+}
+#ooredoo-privileges .op-root .op-bloc-titre:focus { outline: none; }
+#ooredoo-privileges .op-root .op-bloc-titre:focus-visible { outline: 2px solid #1D4ED8; outline-offset: 3px; border-radius: 4px; }
 #ooredoo-privileges .op-vide,
 #ooredoo-privileges .op-pied { color: #566070; font-size: 12px; text-align: center; }
 #ooredoo-privileges .op-vide { font-size: 14px; padding: 24px 0; }
@@ -795,6 +811,14 @@ html.op-modale { overflow: hidden; }
   #ooredoo-privileges .op-reglages table.op-table--pile .op-champ-erreur { text-align: right; }
 }
 
+/* Très petits écrans (320 px) : le tableau de la conversion (bloc 11) tient sans défilement latéral */
+@media (max-width: 359px) {
+  #ooredoo-privileges .op-root table.op-table--serre th,
+  #ooredoo-privileges .op-root table.op-table--serre td { padding: 9px 4px; font-size: 14px; }
+  #ooredoo-privileges .op-root table.op-table--serre thead th { font-size: 12px; }
+  #ooredoo-privileges .op-root table.op-table--serre th:first-child { min-width: 0; white-space: normal; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   #ooredoo-privileges .op-squelette span { animation: none; }
   #ooredoo-privileges .op-bloc[data-op-etat="maj"] .op-bloc-corps { transition: none; }
@@ -816,8 +840,10 @@ html.op-modale { overflow: hidden; }
 #ooredoo-privileges .op-root.op-export .op-table-cadre--haut th:first-child { position: static; }
 #ooredoo-privileges .op-root.op-export-image { padding: 20px; background: #F4F5F7; }
 
+/* Le format de la feuille (@page A4 portrait, marges de 12 mm) n'est PAS déclaré ici : une règle @page
+   ne peut pas être limitée à la rubrique et s'appliquerait à l'impression de tous les onglets de la page.
+   Le script l'ajoute le temps d'imprimer la rubrique (preparerImpression / terminerImpression). */
 @media print {
-  @page { size: A4 portrait; margin: 12mm; }
   html.op-onglet, body.op-tab-active { background: #FFFFFF !important; }
   body.op-tab-active > *:not(.container),
   body.op-tab-active .container > *:not(#ooredoo-privileges) { display: none !important; }

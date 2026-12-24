@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\OoredooPrivileges\OpBootstrap;
 use App\Services\OoredooPrivileges\OpDashboardService;
 use App\Services\OoredooPrivileges\OpPeriode;
+use App\Services\OoredooPrivileges\OpPreferences;
 use App\Services\OoredooPrivileges\OpVue;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -36,7 +37,7 @@ use Illuminate\Http\Request;
  *    Filtre d'offre : offre = Toutes | Daily | Weekly | Monthly (défaut Toutes).
  *  - Erreurs : 401 {message} ; 403 {message} ; 404 {message} ;
  *    422 {message, errors: {champ: [messages]}} (champs : debut, fin, raccourci, offre, heure...) ;
- *    503 {message} (panne inattendue).
+ *    429 {message} (trop d'appels aux blocs en direct) ; 503 {message} (panne inattendue).
  *  - periode / precedente : {debut, fin, duree, libelle}.
  *
  * GET /ooredoo-privileges                      -> redirection vers /dashboard?tab=ooredoo-privileges
@@ -52,7 +53,7 @@ use Illuminate\Http\Request;
  * GET /ooredoo-privileges/api/synthese?debut&fin&raccourci&offre     (blocs 1, 2, 3, 5, 6, 7, 8, 9)
  *   {periode, precedente, raccourci: code|null, offre,
  *    comparaison: {comparable, message, motif}, jours_manquants: [date], jours_manquants_precedents: [date],
- *    dernier_jour_enregistre: date|null,
+ *    dernier_jour_enregistre: date|null, calcule_le: horodatage|null (calcul réel de ce jour, op_kpi_jour.calcule_le),
  *    alertes: [{indicateur, libelle, niveau: alerte|surveiller, niveau_libelle, unite, valeur, precedent,
  *               variation, unite_variation, regle, taux_hors_essais?: {libelle, valeur, precedent, variation, unite_variation}}],
  *    indicateurs: [5 x {cle: facturations|taux_facturation|actifs|nouveaux|desabonnes, libelle, unite: nombre|pct,
@@ -91,19 +92,25 @@ use Illuminate\Http\Request;
  * GET /ooredoo-privileges/api/prelevements-matin?offre&heure          (bloc 12, en direct)
  *   {offre, aujourdhui, veille, heure, heure_demandee, heure_plafonnee, disponible, message,
  *    lignes: [{role: veille|aujourdhui, jour, reussis, echoues, montant_tnd, taux_reussite}],
- *    variation: {reussis, echoues, montant_tnd, taux_reussite (points)}, notes: [texte], genere_le}
+ *    variation: {reussis, echoues, montant_tnd, taux_reussite (points)}, notes: [texte], source, genere_le}
  *   Si disponible = false : seules les clés d'en-tête et message sont présentes.
  *
  * GET /ooredoo-privileges/api/usage?debut&fin&raccourci               (blocs 13, 14 et « remises utilisées », en direct)
  *   {periode, precedente, disponible, message, comparaison: {comparable, message},
  *    remises_utilisees: {cle, libelle, unite, valeur, precedent, variation, unite_variation, clients, clients_precedent},
  *    marchands: [20 max x {rang, marchand, categorie, remises, clients}],
- *    categories: [{categorie, remises, clients, precedent, variation}], genere_le}
+ *    categories: [{categorie, remises, clients, precedent, variation}], source, genere_le}
  *
  * GET /ooredoo-privileges/api/migration?debut&fin&raccourci           (bloc 15, en direct)
  *   {periode, migration_le, disponible, message,
  *    controles: [6 x {code: A..F, libelle, valeur, statut: conforme|a_verifier|indisponible, statut_libelle, note}],
- *    resume: {conformes, a_verifier, indisponibles}, genere_le}
+ *    resume: {conformes, a_verifier, indisponibles}, source, genere_le}
+ *
+ * Blocs en direct (prelevements-matin, usage, migration) :
+ *  - source = fraîcheur de la base source : {a_jour_jusqua: horodatage|null (dernière ligne reçue),
+ *    retard_minutes, seuil_minutes, en_retard: bool, couvre: bool|null (la source a atteint la fin de ce
+ *    que le bloc mesure), message: texte à afficher|null} ;
+ *  - appels limités par compte (limiteur « op-direct », config limite_direct_par_minute) : 429 {message} au-delà.
  *
  * GET    /ooredoo-privileges/api/vue   -> {vue: {blocs, masques, raccourci, offre}|null, vue_defaut, personnalisee}
  * PUT    /ooredoo-privileges/api/vue   corps {blocs: [id], masques: [id], raccourci, offre} -> même réponse
@@ -277,23 +284,17 @@ class OoredooPrivilegesController extends Controller
      */
     private function ecrireVue(User $utilisateur, ?array $vue): void
     {
-        $preferences = is_array($utilisateur->preferences) ? $utilisateur->preferences : [];
-        $reglages = is_array($preferences['ooredoo_privileges'] ?? null) ? $preferences['ooredoo_privileges'] : [];
+        // Relecture verrouillée de la ligne : le compte connecté a été chargé au début de la requête,
+        // et un gestionnaire a pu masquer ses revenus depuis (voir OpPreferences).
+        OpPreferences::modifier($utilisateur, static function (array $reglages) use ($vue): array {
+            if ($vue === null) {
+                unset($reglages['vue']);
+            } else {
+                $reglages['vue'] = $vue;
+            }
 
-        if ($vue === null) {
-            unset($reglages['vue']);
-        } else {
-            $reglages['vue'] = $vue;
-        }
-
-        if ($reglages === []) {
-            unset($preferences['ooredoo_privileges']);
-        } else {
-            $preferences['ooredoo_privileges'] = $reglages;
-        }
-
-        $utilisateur->preferences = $preferences;
-        $utilisateur->save();
+            return $reglages;
+        });
     }
 
     /**

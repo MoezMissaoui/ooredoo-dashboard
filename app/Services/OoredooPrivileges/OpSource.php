@@ -38,6 +38,39 @@ class OpSource
     }
 
     /**
+     * Désignation lisible de la base lue comme source, pour les commandes et les journaux :
+     * nom de la connexion Laravel, base et serveur. Jamais d'identifiant ni de mot de passe.
+     */
+    public function description(): string
+    {
+        $nom = ($this->config['connexion_source'] ?? null) ?: null;
+
+        try {
+            $connexion = $this->connexion();
+            $base = (string) $connexion->getDatabaseName();
+            $hote = $connexion instanceof \Illuminate\Database\Connection ? $connexion->getConfig('host') : null;
+            $hote = is_array($hote) ? implode(', ', $hote) : (string) $hote;
+            $lieu = ' (base « '.$base.' »'.($hote !== '' ? ' sur '.$hote : '').')';
+        } catch (\Throwable $e) {
+            $lieu = ' (connexion non configurée ou injoignable)';
+        }
+
+        return $nom === null
+            ? 'connexion par défaut de l\'application « '.DB::getDefaultConnection().' »'.$lieu
+                .' : copie locale des tables Club Privilèges, OP_SOURCE_DB_CONNECTION est vide'
+            : 'connexion « '.$nom.' »'.$lieu.', désignée par OP_SOURCE_DB_CONNECTION';
+    }
+
+    /**
+     * La source est-elle la connexion par défaut de l'application (copie locale), et non une
+     * connexion dédiée comme le réplica en lecture seule ?
+     */
+    public function estCopieLocale(): bool
+    {
+        return (($this->config['connexion_source'] ?? null) ?: null) === null;
+    }
+
+    /**
      * Lit une requête avec un délai maximal d'exécution : au-delà, le serveur l'interrompt et une
      * exception est levée (une requête lente échoue vite au lieu de bloquer la page).
      *
