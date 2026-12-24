@@ -11,6 +11,8 @@ use App\Http\Controllers\SubStoreController;
 use App\Http\Controllers\Api\DataController;
 use App\Http\Controllers\Api\DataControllerOptimized;
 use App\Http\Controllers\EklektikSyncController;
+use App\Http\Controllers\OoredooPrivilegesController;
+use App\Http\Controllers\Admin\OoredooPrivilegesAdminController;
 
 /*
 |--------------------------------------------------------------------------
@@ -102,6 +104,39 @@ Route::middleware('auth')->group(function () {
         Route::get('/api/users/data', [SubStoreController::class, 'getUsersData'])->name('api.users.data');
         // Endpoint asynchrone pour expirations (léger et mis en cache)
         Route::get('/api/expirations', [SubStoreController::class, 'getExpirationsAsync'])->name('api.expirations');
+    });
+
+    // Dashboard Ooredoo Privilèges (boutique 16) : comptes autorisés uniquement, lecture seule.
+    // Formes des réponses : voir OoredooPrivilegesController et Admin\OoredooPrivilegesAdminController.
+    Route::middleware('check.op')->prefix('ooredoo-privileges')->name('op.')->group(function () {
+        Route::get('/', [OoredooPrivilegesController::class, 'index'])->name('index');
+
+        Route::prefix('api')->name('api.')->group(function () {
+            Route::get('/synthese', [OoredooPrivilegesController::class, 'synthese'])->name('synthese');
+            Route::get('/semaines', [OoredooPrivilegesController::class, 'semaines'])->name('semaines');
+            Route::get('/heures', [OoredooPrivilegesController::class, 'heures'])->name('heures');
+            Route::get('/conversion', [OoredooPrivilegesController::class, 'conversion'])->name('conversion');
+            Route::get('/prelevements-matin', [OoredooPrivilegesController::class, 'prelevementsMatin'])->name('prelevements-matin');
+            Route::get('/usage', [OoredooPrivilegesController::class, 'usage'])->name('usage');
+            Route::get('/migration', [OoredooPrivilegesController::class, 'migration'])->name('migration');
+
+            // Vue enregistrée du compte connecté (ordre et masquage des blocs, période et offre par défaut)
+            Route::get('/vue', [OoredooPrivilegesController::class, 'vue'])->name('vue');
+            Route::put('/vue', [OoredooPrivilegesController::class, 'enregistrerVue'])->name('vue.enregistrer');
+            Route::delete('/vue', [OoredooPrivilegesController::class, 'supprimerVue'])->name('vue.supprimer');
+
+            // Réglages : super admin et admin Club Privilèges uniquement
+            Route::middleware('check.op:gestion')->group(function () {
+                Route::get('/parametres', [OoredooPrivilegesAdminController::class, 'parametres'])->name('parametres');
+                Route::put('/parametres/seuils', [OoredooPrivilegesAdminController::class, 'enregistrerSeuils'])->name('parametres.seuils');
+                Route::delete('/parametres/seuils', [OoredooPrivilegesAdminController::class, 'reinitialiserSeuils'])->name('parametres.seuils.reinitialiser');
+                Route::post('/communications', [OoredooPrivilegesAdminController::class, 'creerCommunication'])->name('communications.creer');
+                Route::put('/communications/{id}', [OoredooPrivilegesAdminController::class, 'modifierCommunication'])->whereNumber('id')->name('communications.modifier');
+                Route::delete('/communications/{id}', [OoredooPrivilegesAdminController::class, 'supprimerCommunication'])->whereNumber('id')->name('communications.supprimer');
+                Route::get('/utilisateurs', [OoredooPrivilegesAdminController::class, 'utilisateurs'])->name('utilisateurs');
+                Route::put('/utilisateurs/{user}/revenus', [OoredooPrivilegesAdminController::class, 'revenus'])->whereNumber('user')->name('utilisateurs.revenus');
+            });
+        });
     });
 
     // Routes d'administration (Super Admin et Admin uniquement)

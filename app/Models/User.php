@@ -531,6 +531,95 @@ class User extends Authenticatable
         return $this->isAdmin() || $this->isSuperAdmin();
     }
 
+    // ----- Dashboard Ooredoo Privilèges (boutique 16) -----
+
+    /**
+     * Peut consulter le dashboard Ooredoo Privilèges (chiffres agrégés de la boutique 16).
+     *
+     * Autorisés : super admin, admin Club Privilèges (équipe interne), comptes de la plateforme
+     * Timwe/Ooredoo, et comptes ayant un opérateur actif reconnu par
+     * config('ooredoo_privileges.operateurs_autorises'). Les comptes sub-store et ceux des autres
+     * opérateurs ne voient jamais ces chiffres (cahier des charges §9). Un compte non actif est refusé.
+     */
+    public function canAccessOoredooPrivileges(): bool
+    {
+        if (! $this->isActive()) {
+            return false;
+        }
+
+        if ($this->isSuperAdmin() || $this->isTimweOoredooUser() || $this->hasOoredooPrivilegesOperator()) {
+            return true;
+        }
+
+        return $this->isInternalClubPrivilegesAdmin();
+    }
+
+    /**
+     * Peut modifier les réglages du dashboard Ooredoo Privilèges (seuils d'alerte, dates de
+     * communication, masquage des revenus par compte) : super admin et admin Club Privilèges.
+     * Tous les autres comptes sont strictement en lecture seule.
+     */
+    public function canManageOoredooPrivileges(): bool
+    {
+        if (! $this->isActive()) {
+            return false;
+        }
+
+        return $this->isSuperAdmin() || $this->isInternalClubPrivilegesAdmin();
+    }
+
+    /**
+     * Les revenus sont-ils masqués pour ce compte (réglage par profil, cahier des charges §9) ?
+     * Lu dans preferences['ooredoo_privileges']['masquer_revenus'] ; non masqués par défaut.
+     */
+    public function opRevenusMasques(): bool
+    {
+        $preferences = is_array($this->preferences) ? $this->preferences : [];
+
+        return ($preferences['ooredoo_privileges']['masquer_revenus'] ?? false) === true;
+    }
+
+    /**
+     * Le compte a-t-il un opérateur actif rattaché à Ooredoo Privilèges (Timwe, Ooredoo, Playholding) ?
+     * Utilise la relation « operators » si elle est déjà chargée (listes de comptes sans N+1).
+     */
+    private function hasOoredooPrivilegesOperator(): bool
+    {
+        $motif = config('ooredoo_privileges.operateurs_autorises');
+        if (! is_string($motif) || $motif === '') {
+            return false;
+        }
+
+        $noms = $this->relationLoaded('operators')
+            ? $this->operators->where('is_active', true)->pluck('operator_name')
+            : $this->activeOperators()->pluck('operator_name');
+
+        $subStores = null;
+        foreach ($noms as $nom) {
+            // Un motif invalide en configuration ne donne jamais accès (preg_match rend false).
+            if (@preg_match($motif, (string) $nom) !== 1) {
+                continue;
+            }
+            // Un sub-store dont le nom contiendrait « Ooredoo » reste un sub-store : pas d'accès.
+            $subStores = $subStores ?? app(\App\Services\SubStoreService::class)->getSubStoreOperators();
+            if (! in_array((string) $nom, $subStores, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Admin Club Privilèges « générique » (équipe interne) : ni admin d'un opérateur, ni admin sub-store.
+     */
+    private function isInternalClubPrivilegesAdmin(): bool
+    {
+        return $this->isAdmin()
+            && $this->isClubPrivilegesUser()
+            && $this->getUserType() === 'admin_club_privileges';
+    }
+
     // Méthodes privées
     private function getAllOperators(): array
     {

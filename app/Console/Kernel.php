@@ -12,6 +12,9 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
+        // Dashboard Ooredoo Privilèges - Enregistrement des chiffres de la veille, chaque nuit (heure de Tunis)
+        static::planifierOoredooPrivileges($schedule);
+
         // DÉSACTIVÉ - Système sync:pull désactivé pour éviter les conflits
         // Le système Eklektik gère maintenant toute la synchronisation
         // $schedule->command('sync:pull')->everyThirtyMinutes()->withoutOverlapping();
@@ -47,6 +50,21 @@ class Kernel extends ConsoleKernel
                 ->withoutOverlapping()
                 ->runInBackground()
                 ->appendOutputTo(storage_path('logs/ooredoo-stats.log'));
+    }
+
+    /**
+     * Dashboard Ooredoo Privilèges : fige chaque nuit les chiffres de la veille (op_kpi_jour).
+     * L'heure (config ooredoo_privileges.snapshot.heure) est exprimée en heure de Tunis,
+     * quel que soit le fuseau de l'application.
+     */
+    public static function planifierOoredooPrivileges(Schedule $schedule): void
+    {
+        $schedule->command('op:snapshot')
+            ->dailyAt((string) config('ooredoo_privileges.snapshot.heure', '00:30'))
+            ->timezone((string) config('ooredoo_privileges.fuseau', 'Africa/Tunis'))
+            ->withoutOverlapping(180) // verrou libéré au bout de 3 h : un arrêt brutal ne bloque pas la nuit suivante
+            ->runInBackground()
+            ->appendOutputTo(storage_path('logs/op-snapshot.log'));
     }
 
     /**

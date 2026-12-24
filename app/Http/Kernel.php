@@ -71,5 +71,6 @@ class Kernel extends HttpKernel
         'dashboard.access' => \App\Http\Middleware\DashboardAccessMiddleware::class,
         'check.dashboard' => \App\Http\Middleware\CheckDashboardAccess::class,
         'check.invitation' => \App\Http\Middleware\CheckInvitationPermission::class,
+        'check.op' => \App\Http\Middleware\CheckOoredooPrivilegesAccess::class,
     ];
 }

@@ -63,6 +63,27 @@ return [
             ]) : [],
         ],
 
+        // Dashboard Ooredoo Privilèges : source clubprivileges (réplica en lecture seule), optionnelle.
+        // Activée par OP_SOURCE_DB_CONNECTION=clubprivileges_source ; sinon la connexion par défaut est lue.
+        'clubprivileges_source' => [
+            'driver' => 'mysql',
+            'host' => env('OP_SOURCE_DB_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('OP_SOURCE_DB_PORT', env('DB_PORT', '3306')),
+            'database' => env('OP_SOURCE_DB_DATABASE', 'clubprivileges'),
+            'username' => env('OP_SOURCE_DB_USERNAME', env('DB_USERNAME', 'forge')),
+            'password' => env('OP_SOURCE_DB_PASSWORD', env('DB_PASSWORD', '')),
+            'unix_socket' => env('OP_SOURCE_DB_SOCKET', ''),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+            'options' => extension_loaded('pdo_mysql') ? array_filter([
+                PDO::MYSQL_ATTR_SSL_CA => env('OP_SOURCE_MYSQL_ATTR_SSL_CA'),
+            ]) : [],
+        ],
+
         'pgsql' => [
             'driver' => 'pgsql',
             'url' => env('DATABASE_URL'),
