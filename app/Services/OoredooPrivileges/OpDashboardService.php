@@ -755,12 +755,16 @@ class OpDashboardService
     // ------------------------------------------------------------------
 
     /**
-     * Les 6 contrôles de la migration TIMWE → Playholding. Chaque contrôle doit donner 0 :
+     * Les 6 contrôles de la migration TIMWE → Playholding (§6.7). Chaque contrôle doit donner 0 :
      * « conforme », sinon « a_verifier » avec le nombre (jamais la liste des clients, §9).
      *
-     * Un contrôle sans objet sur la période (période antérieure à la migration) ou dont la
-     * requête échoue est « indisponible » avec une valeur null : jamais un faux « conforme ».
-     * Chaque contrôle est exécuté séparément : l'échec de l'un ne masque pas les autres.
+     * Les six requêtes du cahier des charges sont exécutées quelle que soit la période : sur une
+     * période antérieure à la migration elles rendent 0, donc « conforme » (§4, §6.7, §8), avec une
+     * remarque qui dit à partir de quand le contrôle porte. « indisponible » (valeur null) est
+     * réservé à une requête qui échoue : jamais un faux « conforme » dans ce cas.
+     *
+     * Chaque contrôle est exécuté, limité dans le temps et mis en cache séparément : l'échec ou la
+     * lenteur de l'un ne masque pas les autres et ne les fait pas recalculer.
      *
      * @return array{
      *   periode: array{debut: string, fin: string, duree: int, libelle: string},
@@ -787,12 +791,10 @@ class OpDashboardService
         $migrationLe = (string) $this->config['migration_le'];
         $jourMigration = substr($migrationLe, 0, 10);
         $premierJourPlayholding = OpSource::decaler($jourMigration, 1);
-        $sansObjet = 'Sans objet : la période se termine avant '
-            .'la migration du '.self::dateCourte($jourMigration).'.';
+        $avantMigration = $periode->fin() < $jourMigration;
 
         $controles = [];
         $echec = false;
-        $execute = false;
 
         try {
             $requetes = (new OpSql($this->config))->controlesMigration($periode->debut(), $periode->fin());
@@ -809,19 +811,19 @@ class OpDashboardService
             $statut = self::INDISPONIBLE;
             $note = null;
 
-            if ($periode->fin() < $applicableDes) {
-                $note = $code === 'F'
-                    ? 'Sans objet avant le '.self::dateCourte($premierJourPlayholding)
-                        .', premier jour entièrement géré par Playholding.'
-                    : $sansObjet;
-            } elseif (! isset($requetes[$code])) {
+            if (! isset($requetes[$code])) {
                 $note = self::MESSAGE_INDISPONIBLE;
             } else {
                 try {
-                    $execute = true;
-                    $ligne = $this->source->connexion()->select($requetes[$code][0], $requetes[$code][1])[0] ?? null;
-                    $valeur = (int) ($ligne->total ?? 0);
+                    $valeur = $this->controleMigration($code, $periode, $requetes[$code]);
                     $statut = $valeur === 0 ? self::CONFORME : self::A_VERIFIER;
+                    if ($periode->fin() < $applicableDes) {
+                        $note = $code === 'F'
+                            ? 'Porte sur les opérations à partir du '.self::dateCourte($premierJourPlayholding)
+                                .', premier jour entièrement géré par Playholding : aucune sur cette période.'
+                            : 'Porte sur les opérations à partir de la migration du '
+                                .self::dateCourte($jourMigration).' : aucune sur cette période.';
+                    }
                 } catch (Throwable $e) {
                     $this->signaler('migration.'.$code, $e);
                     $echec = true;
@@ -845,11 +847,14 @@ class OpDashboardService
         $resultat = [
             'periode' => $periode->toArray(),
             'migration_le' => $migrationLe,
-            // « disponible » = au moins un contrôle a pu être évalué, ou aucun n'avait à l'être.
+            // « disponible » = au moins un contrôle a pu être évalué.
             'disponible' => ! ($echec && $tousIndisponibles),
             'message' => $echec
                 ? ($tousIndisponibles ? self::MESSAGE_INDISPONIBLE : 'Certains contrôles sont momentanément indisponibles.')
-                : ($execute ? null : $sansObjet),
+                : ($avantMigration
+                    ? 'La période se termine avant la migration du '.self::dateCourte($jourMigration)
+                        .' : aucune opération à contrôler.'
+                    : null),
             'controles' => $controles,
             'resume' => [
                 'conformes' => $statuts[self::CONFORME] ?? 0,
@@ -868,6 +873,42 @@ class OpDashboardService
         }
 
         return $resultat;
+    }
+
+    /**
+     * Valeur d'un contrôle de la migration, gardée en cache contrôle par contrôle : quand l'un des
+     * six échoue, la réponse d'ensemble n'est pas mise en cache, mais les cinq autres ne sont pas
+     * relancés à chaque affichage. La requête est limitée dans le temps (config controles.delai_secondes)
+     * pour qu'un contrôle lent échoue vite au lieu de bloquer la page.
+     *
+     * @param  array{0: string, 1: list<mixed>}  $requete
+     *
+     * @throws Throwable si la requête échoue ou dépasse le délai
+     */
+    private function controleMigration(string $code, OpPeriode $periode, array $requete): int
+    {
+        $cle = self::CACHE_PREFIXE."migration:{$code}:{$periode->debut()}:{$periode->fin()}";
+
+        try {
+            $enCache = Cache::get($cle);
+            if (is_int($enCache)) {
+                return $enCache;
+            }
+        } catch (Throwable $e) {
+            // Cache indisponible : calcul direct.
+        }
+
+        $delai = (int) ($this->config['controles']['delai_secondes'] ?? 12);
+        $ligne = $this->source->lireAvecDelai($requete, $delai)[0] ?? null;
+        $valeur = (int) ($ligne->total ?? 0);
+
+        try {
+            Cache::put($cle, $valeur, $this->ttl('migration'));
+        } catch (Throwable $e) {
+            // Cache indisponible : sans conséquence.
+        }
+
+        return $valeur;
     }
 
     // ------------------------------------------------------------------

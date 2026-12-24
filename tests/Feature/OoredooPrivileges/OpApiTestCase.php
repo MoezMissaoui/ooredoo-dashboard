@@ -25,6 +25,12 @@ abstract class OpApiTestCase extends OpIntegrationTestCase
 
     protected const BASE = '/ooredoo-privileges';
 
+    /** La rubrique est un onglet du tableau de bord existant. */
+    protected const PAGE = '/dashboard';
+
+    /** Adresse vers laquelle /ooredoo-privileges renvoie les comptes autorisés. */
+    protected const ONGLET = '/dashboard?tab=ooredoo-privileges';
+
     /** Premier identifiant des clients du jeu d'essai : reconnaissable dans une réponse (confidentialité). */
     protected const CLIENT = 7770001;
 
@@ -43,10 +49,12 @@ abstract class OpApiTestCase extends OpIntegrationTestCase
     {
         parent::setUp(); // ignore le test si la base n'est pas une base « _test »
 
-        if (! self::$tablesApplication || ! Schema::hasColumn('users', 'platform_type')) {
+        if (! self::$tablesApplication || ! Schema::hasColumn('users', 'platform_type')
+            || ! Schema::hasTable('country_payments_methods')) {
             // Une création de table valide implicitement la transaction : on la sort de celle du test.
             DB::rollBack();
             OpSchemaDemo::creerTablesApplication();
+            OpSchemaDemo::creerTablesPage(); // table lue par /dashboard, qui héberge la rubrique
             DB::beginTransaction();
             self::$tablesApplication = true;
         }
@@ -284,6 +292,23 @@ abstract class OpApiTestCase extends OpIntegrationTestCase
             'migration' => $this->api('migration', ['debut' => '2026-12-23', 'fin' => '2026-12-23']),
             'vue' => $this->api('vue'),
         ];
+    }
+
+    /**
+     * Objet de départ de la rubrique, lu dans le HTML du tableau de bord
+     * (<script type="application/json" id="op-bootstrap">). Null s'il n'y est pas.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function amorce(?string $html = null): ?array
+    {
+        $html = $html ?? (string) $this->get(self::PAGE)->assertOk()->getContent();
+
+        if (! preg_match('#<script type="application/json" id="op-bootstrap">(.*?)</script>#s', $html, $trouve)) {
+            return null;
+        }
+
+        return json_decode($trouve[1], true, 512, JSON_THROW_ON_ERROR);
     }
 
     /**

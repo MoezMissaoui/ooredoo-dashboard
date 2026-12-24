@@ -1,0 +1,873 @@
+/*
+ * Rubrique « Ooredoo Privilèges » du tableau de bord (onglet #ooredoo-privileges).
+ *
+ * Isolation : toutes les règles sont limitées à #ooredoo-privileges et aux classes « op- ».
+ * Les seules règles globales sont celles de body.op-tab-active (onglet affiché) et
+ * html.op-modale (tiroir ouvert). La page hôte a des règles globales (table, th, td, tr:hover,
+ * h1-h3…) : elles sont neutralisées ici, dans la rubrique uniquement.
+ *
+ * Palette : fond #F4F5F7, cartes #FFFFFF, filet #E3E6EB, encre #14171F, discret #566070,
+ * rouge Ooredoo #ED1C24 (marque seulement), données bleu #1D4ED8 / orange #D97706 /
+ * marine #0B2A6B / gris #8A94A6.
+ */
+
+/* ---------- Onglet affiché : éléments globaux de la page hôte ---------- */
+body.op-tab-active { background: #F4F5F7; }
+html.op-onglet { background: #F4F5F7; }
+body.op-tab-active .enhanced-filters-bar,
+body.op-tab-active #loading-overlay,
+body.op-tab-active .loading-overlay,
+body.op-tab-active .notification { display: none !important; }
+html.op-modale { overflow: hidden; }
+
+/* ---------- Base ---------- */
+#ooredoo-privileges .op-root,
+#ooredoo-privileges .op-root *,
+#ooredoo-privileges .op-root *::before,
+#ooredoo-privileges .op-root *::after { box-sizing: border-box; }
+
+#ooredoo-privileges .op-root {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 0 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  color: #14171F;
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: left;
+  -webkit-text-size-adjust: 100%;
+}
+#ooredoo-privileges .op-root [hidden] { display: none !important; }
+#ooredoo-privileges .op-root h2,
+#ooredoo-privileges .op-root h3 {
+  margin: 0;
+  font-family: 'Space Grotesk', Inter, system-ui, sans-serif;
+  color: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+}
+#ooredoo-privileges .op-root p { margin: 0; }
+#ooredoo-privileges .op-root ul { list-style: none; margin: 0; padding: 0; }
+#ooredoo-privileges .op-root button,
+#ooredoo-privileges .op-root input,
+#ooredoo-privileges .op-root select { font-family: inherit; margin: 0; }
+#ooredoo-privileges .op-root button { cursor: pointer; }
+#ooredoo-privileges .op-root button:disabled { cursor: default; opacity: .55; }
+#ooredoo-privileges .op-root strong { font-weight: 700; }
+#ooredoo-privileges .op-root svg.op-ico {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#ooredoo-privileges .op-root button:focus-visible,
+#ooredoo-privileges .op-root input:focus-visible,
+#ooredoo-privileges .op-root select:focus-visible,
+#ooredoo-privileges .op-root summary:focus-visible,
+#ooredoo-privileges .op-root [tabindex]:focus-visible {
+  outline: 3px solid #1D4ED8;
+  outline-offset: 2px;
+}
+#ooredoo-privileges .op-espace { flex: 1 1 auto; }
+#ooredoo-privileges .op-sr {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+#ooredoo-privileges .op-nd { color: #566070; font-style: italic; font-weight: 400; }
+
+/* ---------- Tableaux : neutralise table / th / td / tr:hover de la page hôte ---------- */
+#ooredoo-privileges .op-root table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  margin: 0;
+}
+#ooredoo-privileges .op-root th,
+#ooredoo-privileges .op-root td {
+  padding: 9px 10px;
+  text-align: right;
+  vertical-align: middle;
+  border: 0;
+  border-bottom: 1px solid #EEF0F3;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#ooredoo-privileges .op-root tr:hover { background: transparent; }
+#ooredoo-privileges .op-root thead th {
+  background: #F4F6F9;
+  color: #3B4350;
+  font-size: 12px;
+  font-weight: 600;
+  border-bottom: 1px solid #E3E6EB;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+#ooredoo-privileges .op-root tbody th { font-weight: 600; }
+#ooredoo-privileges .op-root th:first-child,
+#ooredoo-privileges .op-root td:first-child { text-align: left; }
+#ooredoo-privileges .op-root tbody:last-of-type tr:last-child > * { border-bottom: 0; }
+#ooredoo-privileges .op-root tfoot th,
+#ooredoo-privileges .op-root tfoot td { background: #F8F9FB; font-weight: 700; }
+#ooredoo-privileges .op-root tfoot tr:first-child > * { border-top: 1px solid #E3E6EB; }
+#ooredoo-privileges .op-root tfoot tr:last-child > * { border-bottom: 0; }
+#ooredoo-privileges .op-root tbody tr.op-ligne-groupe > th {
+  background: #F8F9FB; color: #3B4350; font-size: 12px; font-weight: 600; text-align: left; white-space: normal;
+}
+#ooredoo-privileges .op-table-cadre {
+  overflow-x: auto;
+  border: 1px solid #E3E6EB;
+  border-radius: 10px;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+#ooredoo-privileges .op-table-cadre--haut { max-height: 660px; overflow-y: auto; }
+#ooredoo-privileges .op-table-cadre--moyen { max-height: 420px; }
+/* Tableau défilant : l'en-tête reste en haut et le pied (Total, Période précédente, Variation) en bas */
+#ooredoo-privileges .op-table-cadre--haut thead th { z-index: 2; }
+#ooredoo-privileges .op-table-cadre--haut tfoot { position: sticky; bottom: 0; z-index: 2; }
+#ooredoo-privileges .op-root table.op-table--marchands th:first-child { white-space: normal; overflow-wrap: anywhere; min-width: 180px; }
+#ooredoo-privileges .op-root table.op-table--marchands td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
+#ooredoo-privileges .op-marchand-cat { display: none; }
+#ooredoo-privileges .op-root table.op-table--gauche th,
+#ooredoo-privileges .op-root table.op-table--gauche td { text-align: left; white-space: normal; }
+
+/* ---------- En-tête ---------- */
+#ooredoo-privileges .op-entete {
+  background: #FFFFFF;
+  border: 1px solid #E3E6EB;
+  border-radius: 12px;
+  padding: 12px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+#ooredoo-privileges .op-marque { flex: none; display: block; }
+#ooredoo-privileges .op-entete-titres { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+#ooredoo-privileges .op-root .op-titre { font-size: 19px; font-weight: 700; line-height: 1.2; }
+#ooredoo-privileges .op-sous-titre { color: #566070; font-size: 12px; }
+#ooredoo-privileges .op-puce {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #EEF1F5;
+  color: #3B4350;
+  font-weight: 600;
+}
+#ooredoo-privileges .op-arrete { color: #566070; font-size: 12px; }
+#ooredoo-privileges .op-entete-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+#ooredoo-privileges .op-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid #E3E6EB;
+  border-radius: 10px;
+  background: #FFFFFF;
+  color: #14171F;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+}
+#ooredoo-privileges .op-btn:hover:not(:disabled) { border-color: #B8BFCA; }
+#ooredoo-privileges .op-btn--plein { background: #14171F; border-color: #14171F; color: #FFFFFF; }
+#ooredoo-privileges .op-btn--plein:hover:not(:disabled) { background: #2A303C; border-color: #2A303C; }
+#ooredoo-privileges .op-btn--carre { width: 44px; min-height: 44px; padding: 0; }
+#ooredoo-privileges .op-btn--grand { min-height: 46px; font-size: 15px; padding: 0 16px; }
+#ooredoo-privileges .op-btn--petit { min-height: 32px; padding: 0 10px; border-radius: 8px; font-size: 12px; gap: 6px; }
+#ooredoo-privileges .op-btn--moyen { min-height: 36px; padding: 0 10px; border-radius: 8px; }
+#ooredoo-privileges .op-btn--danger { color: #A30D14; }
+
+#ooredoo-privileges .op-menu { position: relative; }
+#ooredoo-privileges .op-menu-liste {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 120;
+  min-width: 220px;
+  padding: 6px;
+  background: #FFFFFF;
+  border: 1px solid #E3E6EB;
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(20, 23, 31, .14);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#ooredoo-privileges .op-menu-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #14171F;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+#ooredoo-privileges .op-menu-item span { color: #566070; font-size: 12px; font-weight: 400; }
+#ooredoo-privileges .op-menu-item:hover { background: #F4F6F9; }
+
+#ooredoo-privileges .op-annonce {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #14171F;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 600;
+}
+#ooredoo-privileges .op-annonce:empty { display: none; }
+#ooredoo-privileges .op-annonce[data-op-ton="erreur"] { background: #A30D14; }
+
+/* ---------- Vues ---------- */
+#ooredoo-privileges .op-vue { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+/* ---------- Filtres ---------- */
+#ooredoo-privileges .op-filtres {
+  background: #FFFFFF;
+  border: 1px solid #E3E6EB;
+  border-radius: 12px;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#ooredoo-privileges .op-filtres-ligne { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-start; }
+#ooredoo-privileges .op-dates-groupe { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
+#ooredoo-privileges .op-champ-groupe { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+#ooredoo-privileges .op-etiquette,
+#ooredoo-privileges .op-champ { font-size: 12px; font-weight: 600; color: #3B4350; }
+#ooredoo-privileges .op-champ { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#ooredoo-privileges .op-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+#ooredoo-privileges .op-chip {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid #E3E6EB;
+  border-radius: 999px;
+  background: #FFFFFF;
+  color: #14171F;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+#ooredoo-privileges .op-chip:hover { border-color: #B8BFCA; }
+#ooredoo-privileges .op-chip[aria-pressed="true"] { background: #14171F; border-color: #14171F; color: #FFFFFF; font-weight: 600; }
+#ooredoo-privileges .op-dates { display: flex; gap: 10px; flex-wrap: wrap; }
+#ooredoo-privileges .op-saisie {
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid #E3E6EB;
+  border-radius: 10px;
+  background: #FFFFFF;
+  color: #14171F;
+  font-size: 14px;
+  font-weight: 400;
+  min-width: 0;
+  max-width: 100%;
+}
+#ooredoo-privileges .op-saisie[aria-invalid="true"] { border-color: #A30D14; box-shadow: 0 0 0 1px #A30D14; }
+#ooredoo-privileges .op-dates .op-saisie { width: 150px; }
+#ooredoo-privileges .op-offre-liste { display: none; }
+#ooredoo-privileges .op-erreur {
+  display: flex; align-items: center; gap: 6px;
+  color: #A30D14; font-size: 13px; font-weight: 600;
+}
+#ooredoo-privileges .op-aide { color: #566070; font-size: 13px; }
+#ooredoo-privileges .op-resume { display: none; font-size: 13px; font-weight: 600; }
+
+/* ---------- Blocs ---------- */
+#ooredoo-privileges .op-blocs { display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch; }
+#ooredoo-privileges .op-bloc { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+#ooredoo-privileges .op-bloc--pleine { flex: 1 1 100%; }
+#ooredoo-privileges .op-bloc--demi { flex: 1 1 480px; }
+#ooredoo-privileges .op-bloc--large { flex: 7 1 560px; }
+#ooredoo-privileges .op-bloc--etroit { flex: 5 1 400px; }
+#ooredoo-privileges .op-carte {
+  background: #FFFFFF;
+  border: 1px solid #E3E6EB;
+  border-radius: 12px;
+  padding: 18px 20px;
+}
+#ooredoo-privileges .op-bloc-tete { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 32px; }
+#ooredoo-privileges .op-numero {
+  flex: none;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #EEF1F5;
+  color: #3B4350;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#ooredoo-privileges .op-numero--fonce { background: #E4E8EE; }
+#ooredoo-privileges .op-root .op-bloc-titre { font-size: 16px; font-weight: 600; line-height: 1.3; }
+#ooredoo-privileges .op-bloc-sous { color: #566070; font-size: 12px; }
+#ooredoo-privileges .op-bloc-actions { display: inline-flex; gap: 8px; align-items: center; }
+#ooredoo-privileges .op-bloc-actions:empty { display: none; }
+#ooredoo-privileges .op-bloc-corps { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+#ooredoo-privileges .op-bloc[data-op-etat="maj"] .op-bloc-corps { opacity: .55; transition: opacity .15s; }
+#ooredoo-privileges .op-note { color: #566070; font-size: 12px; }
+#ooredoo-privileges .op-avertissement {
+  padding: 10px 12px; border-radius: 8px; background: #F4F6F9; color: #3B4350; font-size: 12px;
+}
+#ooredoo-privileges .op-bandeau {
+  padding: 10px 12px; border-radius: 8px; background: #FFF1DC; color: #6B3A00; font-size: 13px;
+}
+#ooredoo-privileges .op-vide,
+#ooredoo-privileges .op-pied { color: #566070; font-size: 12px; text-align: center; }
+#ooredoo-privileges .op-vide { font-size: 14px; padding: 24px 0; }
+
+/* Squelette de chargement */
+#ooredoo-privileges .op-squelette { display: flex; flex-direction: column; gap: 10px; }
+#ooredoo-privileges .op-squelette span {
+  display: block;
+  height: 16px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #EEF1F5 25%, #F7F8FA 50%, #EEF1F5 75%);
+  background-size: 200% 100%;
+  animation: op-miroite 1.4s linear infinite;
+}
+#ooredoo-privileges .op-squelette span:nth-child(1) { width: 62%; }
+#ooredoo-privileges .op-squelette span:nth-child(2) { width: 88%; height: 96px; }
+#ooredoo-privileges .op-squelette span:nth-child(3) { width: 44%; }
+#ooredoo-privileges .op-squelette--cartes { flex-direction: row; flex-wrap: wrap; gap: 16px; }
+#ooredoo-privileges .op-squelette--cartes span,
+#ooredoo-privileges .op-squelette--cartes span:nth-child(n) { flex: 1 1 208px; width: auto; height: 118px; border-radius: 12px; }
+#ooredoo-privileges .op-squelette--ligne span,
+#ooredoo-privileges .op-squelette--ligne span:nth-child(n) { width: 70%; height: 22px; }
+@keyframes op-miroite { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* État d'erreur d'un bloc */
+#ooredoo-privileges .op-etat-erreur {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+  padding: 12px 14px; border: 1px solid #E3E6EB; border-radius: 10px; background: #F8F9FB;
+  color: #3B4350; font-size: 13px;
+}
+#ooredoo-privileges .op-etat-erreur .op-ico { color: #8A4B00; }
+
+/* ---------- Pastilles de statut : toujours une icône ET un libellé ---------- */
+#ooredoo-privileges .op-pastille {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+  background: #EEF1F5;
+  color: #3B4350;
+}
+#ooredoo-privileges .op-pastille--alerte { background: #FDECEC; color: #A30D14; }
+#ooredoo-privileges .op-pastille--surveiller { background: #FFF1DC; color: #8A4B00; }
+#ooredoo-privileges .op-pastille--normal { background: #E6F4EB; color: #17663A; }
+
+/* ---------- Bloc 1 : alertes ---------- */
+#ooredoo-privileges .op-alertes {
+  border: 1px solid #E3E6EB;
+  border-radius: 12px;
+  background: #FFFFFF;
+  padding: 14px 20px;
+  gap: 12px;
+}
+#ooredoo-privileges .op-alertes .op-numero { background: #FFFFFF; }
+#ooredoo-privileges .op-alertes[data-op-niveau="neutre"] .op-numero,
+#ooredoo-privileges .op-alertes:not([data-op-niveau]) .op-numero { background: #EEF1F5; }
+#ooredoo-privileges .op-alertes[data-op-niveau="calme"] { background: #E6F4EB; border-color: #B9DFC6; }
+#ooredoo-privileges .op-alertes[data-op-niveau="calme"] .op-bloc-titre,
+#ooredoo-privileges .op-alertes[data-op-niveau="calme"] .op-numero,
+#ooredoo-privileges .op-alertes[data-op-niveau="calme"] .op-alertes-resume { color: #17663A; }
+#ooredoo-privileges .op-alertes[data-op-niveau="alerte"] { background: #FDECEC; border: 2px solid #A30D14; padding: 16px 20px; }
+#ooredoo-privileges .op-alertes[data-op-niveau="alerte"] .op-bloc-titre,
+#ooredoo-privileges .op-alertes[data-op-niveau="alerte"] .op-numero,
+#ooredoo-privileges .op-alertes[data-op-niveau="alerte"] .op-alertes-resume { color: #A30D14; }
+#ooredoo-privileges .op-alertes[data-op-niveau="surveiller"] { background: #FFF1DC; border: 2px solid #8A4B00; padding: 16px 20px; }
+#ooredoo-privileges .op-alertes[data-op-niveau="surveiller"] .op-bloc-titre,
+#ooredoo-privileges .op-alertes[data-op-niveau="surveiller"] .op-numero,
+#ooredoo-privileges .op-alertes[data-op-niveau="surveiller"] .op-alertes-resume { color: #8A4B00; }
+#ooredoo-privileges .op-alertes-resume { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-weight: 700; }
+#ooredoo-privileges .op-alertes-resume:empty { display: none; }
+#ooredoo-privileges .op-alertes-resume .op-ico { margin-right: -8px; }
+#ooredoo-privileges .op-alertes-resume small { font-size: 13px; font-weight: 400; color: #5A1014; }
+#ooredoo-privileges .op-alertes[data-op-niveau="calme"] .op-alertes-resume small { color: #2F5C40; }
+#ooredoo-privileges .op-alertes[data-op-niveau="surveiller"] .op-alertes-resume small { color: #6B3A00; }
+#ooredoo-privileges .op-alertes[data-op-niveau="neutre"] .op-alertes-resume small { color: #566070; }
+#ooredoo-privileges .op-alertes .op-bloc-corps:empty { display: none; }
+#ooredoo-privileges .op-alertes-liste { display: flex; flex-direction: column; gap: 8px; }
+#ooredoo-privileges .op-alerte {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+  padding: 10px 12px; background: #FFFFFF; border: 1px solid #F3C6C8; border-radius: 10px;
+}
+#ooredoo-privileges .op-alertes[data-op-niveau="surveiller"] .op-alerte { border-color: #F0D4A6; }
+#ooredoo-privileges .op-alerte-libelle { font-weight: 700; }
+#ooredoo-privileges .op-alerte-valeur { font-family: 'Space Grotesk', Inter, system-ui, sans-serif; font-size: 18px; font-weight: 600; }
+#ooredoo-privileges .op-alerte-prec { color: #566070; }
+#ooredoo-privileges .op-alerte-var { font-weight: 700; }
+#ooredoo-privileges .op-alerte-var[data-op-niveau="alerte"] { color: #A30D14; }
+#ooredoo-privileges .op-alerte-var[data-op-niveau="surveiller"] { color: #8A4B00; }
+#ooredoo-privileges .op-alerte-extra {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+  padding: 4px 10px; border-radius: 8px; background: #F4F6F9; color: #14171F; font-size: 13px;
+}
+#ooredoo-privileges .op-alertes-note { font-size: 13px; color: #5A1014; }
+#ooredoo-privileges .op-alertes[data-op-niveau="surveiller"] .op-alertes-note { color: #6B3A00; }
+
+/* ---------- Blocs 2 et 3 : cartes ---------- */
+#ooredoo-privileges .op-cartes { display: flex; flex-wrap: wrap; gap: 16px; }
+#ooredoo-privileges .op-kpi {
+  flex: 1 1 208px;
+  min-width: 0;
+  background: #FFFFFF;
+  border: 1px solid #E3E6EB;
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#ooredoo-privileges .op-kpi[data-op-statut="alerte"] { border: 2px solid #A30D14; padding: 15px 17px; }
+#ooredoo-privileges .op-kpi[data-op-statut="surveiller"] { border: 2px solid #8A4B00; padding: 15px 17px; }
+#ooredoo-privileges .op-kpi-tete { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-height: 38px; }
+#ooredoo-privileges .op-kpi-libelle { font-size: 13px; font-weight: 600; color: #3B4350; }
+#ooredoo-privileges .op-kpi-valeur {
+  font-family: 'Space Grotesk', Inter, system-ui, sans-serif;
+  font-size: 34px;
+  line-height: 1.05;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+#ooredoo-privileges .op-kpi-valeur .op-nd { font-family: Inter, system-ui, sans-serif; font-size: 18px; letter-spacing: 0; }
+#ooredoo-privileges .op-kpi-pied { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 13px; }
+#ooredoo-privileges .op-kpi-var { font-weight: 700; }
+#ooredoo-privileges .op-kpi[data-op-statut="alerte"] .op-kpi-var { color: #A30D14; }
+#ooredoo-privileges .op-kpi[data-op-statut="surveiller"] .op-kpi-var { color: #8A4B00; }
+#ooredoo-privileges .op-kpi-prec { color: #566070; }
+#ooredoo-privileges .op-kpi-extra { padding: 6px 10px; border-radius: 8px; background: #F4F6F9; font-size: 12px; }
+#ooredoo-privileges .op-kpi-note { color: #566070; font-size: 12px; }
+#ooredoo-privileges .op-petite { flex: 1 1 240px; padding: 14px 18px; gap: 6px; }
+#ooredoo-privileges .op-petite .op-kpi-valeur { font-size: 26px; line-height: 1.1; letter-spacing: 0; }
+
+/* ---------- Graphiques ---------- */
+#ooredoo-privileges .op-legende { display: flex; flex-wrap: wrap; gap: 6px 16px; color: #566070; font-size: 12px; }
+#ooredoo-privileges .op-legende-item { display: inline-flex; align-items: center; gap: 6px; }
+#ooredoo-privileges .op-trait { width: 18px; height: 0; border-top: 3px solid currentColor; }
+#ooredoo-privileges .op-trait--pointille { border-top-style: dashed; }
+#ooredoo-privileges .op-graphique { position: relative; width: 100%; height: 240px; min-width: 0; }
+#ooredoo-privileges .op-graphique--grand { height: 290px; }
+#ooredoo-privileges .op-graphique--petit { height: 200px; }
+#ooredoo-privileges .op-graphique canvas { display: block; max-width: 100%; }
+#ooredoo-privileges .op-graphique-indispo {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 96px; padding: 12px; border: 1px dashed #C9CFD8; border-radius: 10px;
+  color: #566070; font-size: 13px; font-style: italic;
+}
+#ooredoo-privileges .op-details > summary {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 32px; padding: 0 2px; cursor: pointer; color: #3B4350; font-size: 12px; font-weight: 600;
+  list-style: none;
+}
+#ooredoo-privileges .op-details > summary::-webkit-details-marker { display: none; }
+#ooredoo-privileges .op-details > summary::before {
+  content: ''; width: 6px; height: 6px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor;
+  transform: rotate(-45deg); margin-right: 2px;
+}
+#ooredoo-privileges .op-details[open] > summary::before { transform: rotate(45deg); }
+#ooredoo-privileges .op-details > .op-table-cadre { margin-top: 8px; }
+
+/* ---------- Bloc 12 : heure de comparaison ---------- */
+#ooredoo-privileges .op-ligne-saisie { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+#ooredoo-privileges .op-ligne-saisie .op-note { padding-bottom: 11px; }
+#ooredoo-privileges .op-ligne-saisie .op-saisie { width: 120px; }
+
+/* ---------- Bloc 14 : remises par catégorie (tableau avec barres) ---------- */
+#ooredoo-privileges .op-root table.op-table--barres { font-size: 13px; }
+#ooredoo-privileges .op-root table.op-table--barres th,
+#ooredoo-privileges .op-root table.op-table--barres td { border-bottom: 0; padding: 5px 0 5px 10px; white-space: nowrap; }
+#ooredoo-privileges .op-root table.op-table--barres th:first-child { padding-left: 0; font-weight: 400; white-space: normal; width: 34%; }
+#ooredoo-privileges .op-root table.op-table--barres td.op-cellule-barre { width: 46%; padding-left: 10px; }
+#ooredoo-privileges .op-root table.op-table--barres td.op-fort { font-weight: 700; }
+#ooredoo-privileges .op-root table.op-table--barres td.op-discret { color: #566070; }
+#ooredoo-privileges .op-barre { display: block; height: 14px; background: #EEF1F5; border-radius: 4px; overflow: hidden; }
+#ooredoo-privileges .op-barre > span { display: block; height: 100%; background: #1D4ED8; border-radius: 4px; }
+
+/* ---------- Bloc 15 : contrôles de la migration ---------- */
+#ooredoo-privileges .op-controles { display: flex; flex-wrap: wrap; gap: 10px; }
+#ooredoo-privileges .op-controle {
+  flex: 1 1 520px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #E3E6EB;
+  border-radius: 10px;
+}
+#ooredoo-privileges .op-controle-code {
+  flex: none; width: 26px; height: 26px; border-radius: 6px; background: #EEF1F5; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+#ooredoo-privileges .op-controle-libelle { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+#ooredoo-privileges .op-controle-libelle small { color: #566070; font-size: 12px; }
+
+/* ---------- Personnaliser (tiroir) ---------- */
+#ooredoo-privileges .op-voile {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  background: rgba(20, 23, 31, .45);
+  display: flex;
+  justify-content: flex-end;
+}
+#ooredoo-privileges .op-tiroir {
+  width: 440px;
+  max-width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  background: #FFFFFF;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: -12px 0 32px rgba(20, 23, 31, .18);
+  outline: none;
+}
+#ooredoo-privileges .op-tiroir-tete { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#ooredoo-privileges .op-root .op-tiroir-titre { font-size: 20px; font-weight: 700; }
+#ooredoo-privileges .op-tiroir-aide { color: #566070; }
+#ooredoo-privileges .op-perso-ligne { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #EEF0F3; }
+#ooredoo-privileges .op-perso-ligne label {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer;
+}
+#ooredoo-privileges .op-perso-ligne[data-op-masque="1"] label { color: #566070; }
+#ooredoo-privileges .op-perso-ligne input[type="checkbox"],
+#ooredoo-privileges .op-bascule input[type="checkbox"] { width: 20px; height: 20px; accent-color: #14171F; flex: none; }
+#ooredoo-privileges .op-perso-defauts { display: flex; gap: 12px; }
+#ooredoo-privileges .op-perso-defauts .op-champ { flex: 1 1 0; font-size: 13px; }
+#ooredoo-privileges .op-perso-defauts .op-saisie { height: 44px; font-size: 15px; width: 100%; }
+#ooredoo-privileges .op-perso-ligne .op-btn--carre { flex: none; }
+/* Pied du tiroir (message + Enregistrer / Réinitialiser) : reste en bas de l'écran pendant le défilement */
+#ooredoo-privileges .op-tiroir-pied {
+  position: sticky;
+  bottom: -22px;
+  z-index: 1;
+  margin: auto -22px -22px;
+  padding: 10px 22px 22px;
+  background: #FFFFFF;
+  border-top: 1px solid #E3E6EB;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#ooredoo-privileges .op-tiroir-etat { min-height: 20px; font-size: 13px; font-weight: 600; color: #17663A; }
+#ooredoo-privileges .op-tiroir-etat[data-op-ton="erreur"] { color: #A30D14; }
+#ooredoo-privileges .op-tiroir-etat[data-op-ton="info"] { color: #566070; font-weight: 400; }
+#ooredoo-privileges .op-tiroir-actions { display: flex; gap: 10px; }
+#ooredoo-privileges .op-tiroir-actions .op-btn--plein { flex: 1 1 auto; }
+
+/* ---------- Réglages ---------- */
+#ooredoo-privileges .op-reglages { max-width: 1100px; width: 100%; margin: 0 auto; }
+#ooredoo-privileges .op-reglages-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+#ooredoo-privileges .op-root .op-reglages-titre { font-size: 22px; font-weight: 700; outline: none; }
+#ooredoo-privileges .op-reglages-aide { color: #566070; }
+#ooredoo-privileges .op-reglages-etat {
+  padding: 10px 14px; border-radius: 10px; background: #E6F4EB; color: #17663A; font-size: 13px; font-weight: 600;
+}
+#ooredoo-privileges .op-reglages-etat[data-op-ton="erreur"] { background: #FDECEC; color: #A30D14; }
+#ooredoo-privileges .op-reglage { display: flex; flex-direction: column; gap: 12px; }
+#ooredoo-privileges .op-reglage-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+#ooredoo-privileges .op-reglage-tete .op-bloc-sous { font-size: 13px; }
+#ooredoo-privileges .op-reglage-tete .op-btn { align-self: center; }
+#ooredoo-privileges .op-reglages .op-saisie { height: 36px; border-radius: 8px; padding: 0 8px; width: 100%; }
+#ooredoo-privileges .op-seuil { display: inline-flex; align-items: center; gap: 6px; }
+#ooredoo-privileges .op-reglages .op-seuil .op-saisie { width: 76px; }
+#ooredoo-privileges .op-actions-ligne { display: flex; flex-wrap: wrap; gap: 8px; }
+#ooredoo-privileges .op-cellule-champ { display: block; }
+#ooredoo-privileges .op-bascule { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
+#ooredoo-privileges .op-compte-nom { font-weight: 600; }
+#ooredoo-privileges .op-compte-courriel { display: block; color: #566070; font-weight: 400; overflow-wrap: anywhere; }
+#ooredoo-privileges .op-attente { color: #566070; font-style: italic; }
+#ooredoo-privileges .op-root table.op-table--seuils { min-width: 560px; }
+#ooredoo-privileges .op-root table.op-table--comms { min-width: 560px; }
+#ooredoo-privileges .op-root table.op-table--comptes { min-width: 640px; }
+#ooredoo-privileges .op-champ-erreur { display: block; margin-top: 4px; color: #A30D14; font-size: 12px; font-weight: 600; }
+
+/* ---------- Téléphone et petits écrans ---------- */
+@media (max-width: 760px) {
+  /* Sur petit écran, la barre d'onglets de la page (une colonne) ne reste pas collée au-dessus de la rubrique */
+  body.op-tab-active .nav-tabs { position: static; }
+  #ooredoo-privileges .op-entete { padding: 12px 16px; }
+  #ooredoo-privileges .op-entete .op-espace { display: none; }
+  /* La marque et le titre restent sur la même ligne */
+  #ooredoo-privileges .op-entete-titres { flex: 1 1 0; }
+  /* Tableaux larges : la première colonne (jour) reste visible pendant le défilement horizontal */
+  #ooredoo-privileges .op-table-cadre--haut tbody th:first-child,
+  #ooredoo-privileges .op-table-cadre--haut tfoot th:first-child { position: sticky; left: 0; z-index: 1; background: #FFFFFF; }
+  #ooredoo-privileges .op-table-cadre--haut tfoot th:first-child { background: #F8F9FB; }
+  #ooredoo-privileges .op-table-cadre--haut tbody tr.op-ligne-groupe > th { background: #F8F9FB; }
+  #ooredoo-privileges .op-table-cadre--haut thead th:first-child { left: 0; z-index: 3; }
+  #ooredoo-privileges .op-arrete { flex: 1 1 100%; }
+  #ooredoo-privileges .op-carte { padding: 14px 16px; }
+  #ooredoo-privileges .op-filtres { padding: 14px 16px; }
+  #ooredoo-privileges .op-blocs,
+  #ooredoo-privileges .op-root,
+  #ooredoo-privileges .op-vue { gap: 14px; }
+  #ooredoo-privileges .op-bloc--demi,
+  #ooredoo-privileges .op-bloc--large,
+  #ooredoo-privileges .op-bloc--etroit { flex: 1 1 100%; }
+  #ooredoo-privileges .op-controle { flex: 1 1 100%; }
+}
+
+@media (max-width: 480px) {
+  #ooredoo-privileges .op-root { font-size: 15px; }
+  #ooredoo-privileges .op-root .op-titre { font-size: 17px; }
+  #ooredoo-privileges .op-root .op-bloc-titre { font-size: 16px; }
+  /* Texte courant à 15 px au moins ; seuls les libellés courts (étiquettes, pastilles, en-têtes de colonnes) restent plus petits */
+  #ooredoo-privileges .op-sous-titre,
+  #ooredoo-privileges .op-bloc-sous,
+  #ooredoo-privileges .op-etiquette,
+  #ooredoo-privileges .op-champ { font-size: 13px; }
+  #ooredoo-privileges .op-arrete,
+  #ooredoo-privileges .op-note,
+  #ooredoo-privileges .op-aide,
+  #ooredoo-privileges .op-avertissement,
+  #ooredoo-privileges .op-bandeau,
+  #ooredoo-privileges .op-alertes-note,
+  #ooredoo-privileges .op-alerte-extra,
+  #ooredoo-privileges .op-alertes-resume small,
+  #ooredoo-privileges .op-legende,
+  #ooredoo-privileges .op-legende-item,
+  #ooredoo-privileges .op-pied,
+  #ooredoo-privileges .op-kpi-note,
+  #ooredoo-privileges .op-kpi-extra,
+  #ooredoo-privileges .op-kpi-prec,
+  #ooredoo-privileges .op-controle-libelle,
+  #ooredoo-privileges .op-controle-libelle small,
+  #ooredoo-privileges .op-root tbody th,
+  #ooredoo-privileges .op-root tbody td,
+  #ooredoo-privileges .op-root tfoot th,
+  #ooredoo-privileges .op-root tfoot td { font-size: 15px; }
+  #ooredoo-privileges .op-details > summary { min-height: 44px; font-size: 15px; }
+  #ooredoo-privileges .op-entete-actions { width: 100%; }
+  #ooredoo-privileges .op-entete-actions > .op-btn,
+  #ooredoo-privileges .op-entete-actions > .op-menu { flex: 1 1 auto; }
+  #ooredoo-privileges .op-entete-actions .op-menu .op-btn { width: 100%; }
+  #ooredoo-privileges .op-btn,
+  #ooredoo-privileges .op-chip,
+  #ooredoo-privileges .op-menu-item { min-height: 44px; }
+  #ooredoo-privileges .op-btn--petit { font-size: 13px; padding: 0 12px; }
+  #ooredoo-privileges .op-chip { font-size: 15px; }
+  #ooredoo-privileges .op-btn { font-size: 15px; }
+  #ooredoo-privileges .op-filtres-ligne { gap: 10px; }
+  #ooredoo-privileges .op-champ-groupe > .op-etiquette { display: none; }
+  #ooredoo-privileges .op-dates-groupe { width: 100%; }
+  #ooredoo-privileges .op-dates { flex-wrap: nowrap; width: 100%; }
+  #ooredoo-privileges .op-dates .op-champ { flex: 1 1 0; }
+  #ooredoo-privileges .op-saisie,
+  #ooredoo-privileges .op-dates .op-saisie { height: 44px; width: 100%; font-size: 16px; padding: 0 8px; }
+  #ooredoo-privileges .op-offre-chips { display: none; }
+  #ooredoo-privileges .op-offre-liste { display: flex; width: 100%; }
+  #ooredoo-privileges .op-ligne-saisie .op-saisie { width: 140px; }
+  #ooredoo-privileges .op-ligne-saisie .op-note { padding-bottom: 0; }
+  #ooredoo-privileges .op-root table { font-size: 15px; }
+  #ooredoo-privileges .op-root thead th { font-size: 13px; }
+  #ooredoo-privileges .op-alertes,
+  #ooredoo-privileges .op-alertes[data-op-niveau="alerte"],
+  #ooredoo-privileges .op-alertes[data-op-niveau="surveiller"] { padding: 14px; }
+  #ooredoo-privileges .op-alerte { flex-direction: row; gap: 4px 10px; }
+  #ooredoo-privileges .op-alerte-libelle { flex: 1 1 60%; font-size: 15px; }
+  #ooredoo-privileges .op-alerte .op-pastille { order: 2; }
+  #ooredoo-privileges .op-alerte-valeur { order: 3; font-size: 17px; }
+  #ooredoo-privileges .op-alerte-prec { order: 4; }
+  #ooredoo-privileges .op-alerte-var { order: 5; }
+  #ooredoo-privileges .op-alerte-extra { order: 6; width: 100%; }
+  #ooredoo-privileges .op-cartes { flex-direction: column; gap: 14px; }
+  #ooredoo-privileges .op-kpi,
+  #ooredoo-privileges .op-petite { flex: 0 0 auto; padding: 14px 16px; gap: 6px; }
+  #ooredoo-privileges .op-kpi[data-op-statut="alerte"],
+  #ooredoo-privileges .op-kpi[data-op-statut="surveiller"] { padding: 13px 15px; }
+  #ooredoo-privileges .op-kpi-tete { align-items: center; min-height: 0; }
+  #ooredoo-privileges .op-kpi-libelle { font-size: 14px; }
+  #ooredoo-privileges .op-kpi-valeur { font-size: 30px; line-height: 1.1; }
+  /* Carte d'indicateur : valeur à gauche, variation à droite, période précédente dessous */
+  #ooredoo-privileges .op-kpi,
+  #ooredoo-privileges .op-petite { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: center; }
+  #ooredoo-privileges .op-kpi > * { grid-column: 1 / -1; min-width: 0; }
+  #ooredoo-privileges .op-kpi > .op-kpi-valeur { grid-column: 1; grid-row: 2; }
+  #ooredoo-privileges .op-kpi > .op-kpi-pied { display: contents; font-size: 15px; }
+  #ooredoo-privileges .op-kpi-var { grid-column: 2; grid-row: 2; font-size: 15px; text-align: right; }
+  #ooredoo-privileges .op-kpi-prec { grid-column: 1 / -1; }
+  #ooredoo-privileges .op-squelette--cartes { flex-direction: column; }
+  #ooredoo-privileges .op-squelette--cartes span,
+  #ooredoo-privileges .op-squelette--cartes span:nth-child(n) { flex: 0 0 auto; height: 96px; }
+  #ooredoo-privileges .op-graphique,
+  #ooredoo-privileges .op-graphique--grand { height: 220px; }
+  #ooredoo-privileges .op-controle { padding: 10px; gap: 10px; flex-wrap: wrap; }
+  #ooredoo-privileges .op-controle-libelle { flex: 1 1 60%; }
+  #ooredoo-privileges .op-tiroir { padding: 18px 16px; }
+  #ooredoo-privileges .op-tiroir-pied { bottom: -18px; margin: auto -16px -18px; padding: 10px 16px 18px; }
+  #ooredoo-privileges .op-reglages .op-saisie { height: 44px; }
+  #ooredoo-privileges .op-bascule { min-height: 44px; }
+  #ooredoo-privileges .op-reglage-tete .op-btn { flex: 1 1 100%; }
+  #ooredoo-privileges .op-reglage-tete .op-espace { display: none; }
+
+  /* En-tête d'un bloc : numéro, titre et bouton CSV sur une ligne ; sous-titre (ou résumé des alertes) dessous */
+  #ooredoo-privileges .op-bloc-tete {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 10px;
+  }
+  #ooredoo-privileges .op-bloc-tete > .op-espace { display: none; }
+  #ooredoo-privileges .op-bloc-tete > .op-bloc-actions { grid-column: 3; grid-row: 1; }
+  #ooredoo-privileges .op-bloc-tete > .op-bloc-sous,
+  #ooredoo-privileges .op-bloc-tete > .op-alertes-resume { grid-column: 1 / -1; grid-row: 2; }
+
+  /* Jours des tableaux sans l'année ; tableaux étroits ajustés à la largeur de l'écran */
+  #ooredoo-privileges .op-annee { display: none; }
+  #ooredoo-privileges .op-root table.op-table--serre,
+  #ooredoo-privileges .op-root table.op-table--marchands { min-width: 0 !important; }
+  #ooredoo-privileges .op-root table.op-table--serre th,
+  #ooredoo-privileges .op-root table.op-table--serre td,
+  #ooredoo-privileges .op-root table.op-table--marchands th,
+  #ooredoo-privileges .op-root table.op-table--marchands td { padding: 9px 7px; }
+  #ooredoo-privileges .op-root table.op-table--serre thead th,
+  #ooredoo-privileges .op-root table.op-table--marchands thead th { white-space: normal; }
+  #ooredoo-privileges .op-root table.op-table--marchands th:first-child { min-width: 0; }
+  #ooredoo-privileges .op-root table.op-table--marchands th:nth-child(2),
+  #ooredoo-privileges .op-root table.op-table--marchands td:nth-child(2) { display: none; }
+  #ooredoo-privileges .op-marchand-cat { display: block; color: #566070; font-size: 13px; font-weight: 400; }
+
+  /* Tableau « en pile » (bloc 12) : une carte par ligne, un couple libellé / valeur par cellule */
+  #ooredoo-privileges .op-table-cadre--pile { border: 0; overflow: visible; }
+  #ooredoo-privileges .op-root table.op-table--pile,
+  #ooredoo-privileges .op-root table.op-table--pile tbody,
+  #ooredoo-privileges .op-root table.op-table--pile tfoot,
+  #ooredoo-privileges .op-root table.op-table--pile tr,
+  #ooredoo-privileges .op-root table.op-table--pile th,
+  #ooredoo-privileges .op-root table.op-table--pile td { display: block; width: 100%; }
+  #ooredoo-privileges .op-root table.op-table--pile { min-width: 0 !important; }
+  #ooredoo-privileges .op-root table.op-table--pile thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+  }
+  #ooredoo-privileges .op-root table.op-table--pile tr { padding: 6px 0 2px; }
+  #ooredoo-privileges .op-root table.op-table--pile th[scope="row"] {
+    background: transparent; border-bottom: 0; padding: 6px 0 2px; font-weight: 700; white-space: normal;
+  }
+  #ooredoo-privileges .op-root table.op-table--pile td {
+    display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; background: transparent;
+    border-bottom: 1px solid #EEF0F3; font-weight: 700; white-space: normal; text-align: right;
+  }
+  #ooredoo-privileges .op-root table.op-table--pile td::before {
+    content: attr(data-op-libelle); color: #3B4350; font-weight: 400; text-align: left;
+  }
+  #ooredoo-privileges .op-root table.op-table--pile tfoot tr:first-child > * { border-top: 0; }
+  /* Réglages : même présentation, champs de saisie à droite de leur libellé */
+  #ooredoo-privileges .op-reglages table.op-table--pile tr { padding: 10px 0; border-bottom: 1px solid #E3E6EB; }
+  #ooredoo-privileges .op-reglages table.op-table--pile tr:last-child { border-bottom: 0; }
+  #ooredoo-privileges .op-reglages table.op-table--pile td { align-items: center; border-bottom: 0; font-weight: 400; }
+  #ooredoo-privileges .op-reglages table.op-table--pile td::before { flex: 0 0 34%; }
+  #ooredoo-privileges .op-reglages table.op-table--pile td > * { min-width: 0; }
+  #ooredoo-privileges .op-reglages table.op-table--pile .op-cellule-champ { flex: 1 1 auto; text-align: left; }
+  #ooredoo-privileges .op-reglages table.op-table--pile .op-actions-ligne { flex: 1 1 auto; justify-content: flex-end; }
+  #ooredoo-privileges .op-reglages table.op-table--pile .op-champ-erreur { text-align: right; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #ooredoo-privileges .op-squelette span { animation: none; }
+  #ooredoo-privileges .op-bloc[data-op-etat="maj"] .op-bloc-corps { transition: none; }
+}
+
+/* ---------- Export : impression (PDF) et image ---------- */
+#ooredoo-privileges .op-root.op-export .op-filtres-ligne,
+#ooredoo-privileges .op-root.op-export .op-entete-actions,
+#ooredoo-privileges .op-root.op-export .op-bloc-actions,
+#ooredoo-privileges .op-root.op-export .op-details,
+#ooredoo-privileges .op-root.op-export .op-annonce,
+#ooredoo-privileges .op-root.op-export .op-ligne-saisie .op-champ,
+#ooredoo-privileges .op-root.op-export .op-reessayer { display: none !important; }
+#ooredoo-privileges .op-root.op-export .op-aide { display: none !important; }
+#ooredoo-privileges .op-root.op-export .op-resume { display: block; }
+#ooredoo-privileges .op-root.op-export .op-table-cadre--haut { max-height: none; overflow: visible; }
+#ooredoo-privileges .op-root.op-export thead th,
+#ooredoo-privileges .op-root.op-export tfoot,
+#ooredoo-privileges .op-root.op-export .op-table-cadre--haut th:first-child { position: static; }
+#ooredoo-privileges .op-root.op-export-image { padding: 20px; background: #F4F5F7; }
+
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+  html.op-onglet, body.op-tab-active { background: #FFFFFF !important; }
+  body.op-tab-active > *:not(.container),
+  body.op-tab-active .container > *:not(#ooredoo-privileges) { display: none !important; }
+  body.op-tab-active .container { max-width: none !important; width: auto !important; margin: 0 !important; padding: 0 !important; }
+  #ooredoo-privileges .op-root {
+    max-width: none; gap: 12px; padding: 0;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  #ooredoo-privileges .op-filtres-ligne,
+  #ooredoo-privileges .op-entete-actions,
+  #ooredoo-privileges .op-bloc-actions,
+  #ooredoo-privileges .op-details,
+  #ooredoo-privileges .op-annonce,
+  #ooredoo-privileges .op-voile,
+  #ooredoo-privileges .op-reglages,
+  #ooredoo-privileges .op-ligne-saisie .op-champ,
+  #ooredoo-privileges .op-reessayer { display: none !important; }
+  #ooredoo-privileges .op-aide { display: none !important; }
+  #ooredoo-privileges .op-resume { display: block; }
+  #ooredoo-privileges .op-vue,
+  #ooredoo-privileges .op-blocs { gap: 12px; }
+  #ooredoo-privileges .op-bloc,
+  #ooredoo-privileges .op-kpi,
+  #ooredoo-privileges .op-alerte,
+  #ooredoo-privileges .op-controle,
+  #ooredoo-privileges .op-entete,
+  #ooredoo-privileges .op-filtres { break-inside: avoid; page-break-inside: avoid; }
+  /* Seuls les blocs dont le tableau dépasse une feuille (marqués par le script) peuvent être coupés ;
+     leur titre reste alors attaché au début du tableau. */
+  #ooredoo-privileges .op-bloc.op-bloc--secable { display: block; break-inside: auto; page-break-inside: auto; }
+  #ooredoo-privileges .op-bloc.op-bloc--secable > .op-bloc-tete {
+    margin-bottom: 14px;
+    break-inside: avoid; page-break-inside: avoid; break-after: avoid; page-break-after: avoid;
+  }
+  #ooredoo-privileges .op-bloc.op-bloc--secable > .op-bloc-corps { display: block; }
+  #ooredoo-privileges .op-bloc.op-bloc--secable > .op-bloc-corps > * + * { margin-top: 14px; }
+  #ooredoo-privileges .op-root tr { break-inside: avoid; page-break-inside: avoid; }
+  #ooredoo-privileges .op-root thead { display: table-header-group; }
+  /* Le pied (Total, Période précédente, Variation) n'est imprimé qu'une fois, à la fin du tableau */
+  #ooredoo-privileges .op-root tfoot { display: table-row-group; }
+  #ooredoo-privileges .op-root thead th,
+  #ooredoo-privileges .op-root .op-table-cadre--haut tfoot,
+  #ooredoo-privileges .op-root .op-table-cadre--haut th:first-child { position: static; }
+  /* Les tableaux tiennent dans la largeur de la feuille : pas de colonne coupée */
+  #ooredoo-privileges .op-root table.op-table { min-width: 0 !important; font-size: 11px; }
+  #ooredoo-privileges .op-root table.op-table th,
+  #ooredoo-privileges .op-root table.op-table td { padding: 6px 6px; }
+  #ooredoo-privileges .op-root table.op-table thead th { font-size: 10px; white-space: normal; }
+  #ooredoo-privileges .op-table-cadre,
+  #ooredoo-privileges .op-table-cadre--haut { max-height: none; overflow: visible; }
+  #ooredoo-privileges .op-graphique canvas { max-width: 100% !important; }
+  #ooredoo-privileges .op-squelette span { animation: none; }
+}

@@ -2045,6 +2045,10 @@
       @if(Auth::user()->canViewEklektikSection())
       <button class="nav-tab" onclick="showTab('eklektik')">📞 Eklektik</button>
       @endif
+      @php $opOnglet = Auth::user()->canAccessOoredooPrivileges(); @endphp
+      @if($opOnglet)
+      <button class="nav-tab" data-tab="ooredoo-privileges" onclick="showTab('ooredoo-privileges')">Ooredoo Privilèges</button>
+      @endif
       <button class="nav-tab" onclick="showTab('comparison')">Comparison</button>
       <!-- <button class="nav-tab" onclick="showTab('insights')">Insights</button> -->
     </div>
@@ -2068,12 +2072,19 @@
         selectedTab.classList.add('active');
       }
 
-      // Add active class to clicked tab
-      event.target.classList.add('active');
+      // Onglet affiché : événement DOM (et classe sur <body> pour la rubrique qui a ses propres filtres)
+      @if($opOnglet)
+      document.body.classList.toggle('op-tab-active', tabName === 'ooredoo-privileges');
+      @endif
+      document.dispatchEvent(new CustomEvent('dashboard:tab', { detail: { tab: tabName } }));
+
+      // Add active class to clicked tab (bouton retrouvé par data-tab : appel possible sans clic)
+      const tabButton = document.querySelector('.nav-tab[data-tab="' + tabName + '"]') || (window.event && window.event.target);
+      if (tabButton && tabButton.classList) tabButton.classList.add('active');
       
       // Auto-scroll to center active tab on mobile
-      if (typeof centerActiveTab === 'function') {
-        centerActiveTab(event.target);
+      if (tabButton && typeof centerActiveTab === 'function') {
+        centerActiveTab(tabButton);
       }
       
       // Ne pas recharger les données Eklektik à chaque visite d'onglet
@@ -3047,6 +3058,13 @@
     @endif
 
     <!-- Tab 6: Comparison -->
+    @if($opOnglet)
+    <!-- Ooredoo Privilèges (boutique 16) : rubrique autonome, voir resources/views/ooredoo-privileges -->
+    <div id="ooredoo-privileges" class="tab-content">
+      @include('ooredoo-privileges.section')
+    </div>
+    @endif
+
     <div id="comparison" class="tab-content">
       <div class="grid">
         <!-- Comparison Table -->

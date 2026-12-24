@@ -38,6 +38,42 @@ class OpSource
     }
 
     /**
+     * Lit une requête avec un délai maximal d'exécution : au-delà, le serveur l'interrompt et une
+     * exception est levée (une requête lente échoue vite au lieu de bloquer la page).
+     *
+     * Le délai utilise « SET STATEMENT max_statement_time » de MariaDB (moteur de la source, §5).
+     * Sur un autre moteur, ou avec un délai nul, la requête est lue sans limite.
+     *
+     * @param  array{0: string, 1: list<mixed>}  $requete
+     * @return list<object>
+     */
+    public function lireAvecDelai(array $requete, int $secondes): array
+    {
+        $connexion = $this->connexion();
+
+        if ($secondes > 0 && $this->estMariaDb($connexion)) {
+            return $connexion->select('SET STATEMENT max_statement_time='.$secondes.' FOR '.$requete[0], $requete[1]);
+        }
+
+        return $connexion->select($requete[0], $requete[1]);
+    }
+
+    private function estMariaDb(ConnectionInterface $connexion): bool
+    {
+        try {
+            if (! $connexion instanceof \Illuminate\Database\Connection || $connexion->getDriverName() !== 'mysql') {
+                return false;
+            }
+
+            $version = (string) $connexion->getReadPdo()->getAttribute(\PDO::ATTR_SERVER_VERSION);
+
+            return stripos($version, 'mariadb') !== false;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
      * Chiffres d'un ou plusieurs jours, au format partagé entre les couches : une ligne par
      * (jour, offre), « Toutes » comprise. Tous les jours de la période sont rendus.
      *

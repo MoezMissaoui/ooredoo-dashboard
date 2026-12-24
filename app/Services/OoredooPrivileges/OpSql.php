@@ -272,11 +272,13 @@ SQL;
     /**
      * Conversion après essai par jour d'inscription (§6.5).
      *
-     * Écart avec le document : le EXISTS corrélé lit directement transactions_history
-     * (client_id + plage de dates + conditions du type « facturation ») au lieu de la vue.
-     * Sans $parOffre : inscrits distincts (jour, client), facturés au moins une fois, toutes offres
-     * confondues, dans [jour, jour + 8 jours). Avec $parOffre : inscrits de l'offre, facturés dans
-     * cette même offre.
+     * Écart avec le document : le EXISTS corrélé (une lecture de transactions_history par nouvel
+     * abonné, par l'index client_id, lignes entières) dépasse le délai de 15 s du réplica dès
+     * qu'un lot contient une semaine de campagne. Les facturations sont donc lues UNE fois, par
+     * plage de dates (index status + created_at), réduites à (client, jour de facturation), puis
+     * jointes aux inscrits. Même résultat : « facturé au moins une fois dans [jour, jour + 8 jours) ».
+     * Sans $parOffre : inscrits distincts (jour, client), facturés toutes offres confondues.
+     * Avec $parOffre : inscrits de l'offre, facturés dans cette même offre.
      *
      * @return array{0: string, 1: list<mixed>} colonnes : jour, [offre,] inscrits, factures_7j
      */
@@ -285,27 +287,44 @@ SQL;
         $parametres = $this->parametresPeriode($debut, $fin);
         $parametres['observation'] = (int) ($this->config['conversion']['fenetre_jours'] ?? 7) + 1;
 
-        $groupe = $parOffre ? 'n.jour, n.offre' : 'n.jour';
+        $groupe = $parOffre ? 'x.jour, x.offre' : 'x.jour';
+        $inscrit = $parOffre ? 'n.jour, n.offre, n.client_id' : 'n.jour, n.client_id';
         $distinct = $parOffre ? 'jour, offre, client_id' : 'jour, client_id';
-        $filtreOffre = $parOffre ? "\n        AND offre IS NOT NULL" : '';
-        $memeOffreTimwe = $parOffre ? "\n                               AND {$this->caseOffreProduit('f.result', 33)} = n.offre" : '';
-        $memeOffrePlay = $parOffre ? "\n                               AND {$this->caseOffreTarif('f.tarif_id')} = n.offre" : '';
+        $filtreOffre = $parOffre ? "\n              AND offre IS NOT NULL" : '';
+        $offreFacturee = $parOffre
+            ? ",\n                    CASE WHEN status = 'TIMWE_RENEWED_NOTIF' THEN\n                      "
+                .$this->caseOffreProduit('result', 24)
+                ."\n                    ELSE\n                      ".$this->caseOffreTarif('tarif_id')
+                ."\n                    END AS offre"
+            : '';
+        $groupeFacture = $parOffre ? 'client_id, DATE(created_at), offre' : 'client_id, DATE(created_at)';
+        $memeOffre = $parOffre ? "\n       AND f.offre = n.offre" : '';
 
         $sql = <<<SQL
 SELECT {$groupe},
        COUNT(*) AS inscrits,
-       SUM(EXISTS (SELECT 1 FROM transactions_history f
-                   WHERE f.client_id = n.client_id
-                     AND f.created_at >= n.jour
-                     AND f.created_at <  n.jour + INTERVAL :observation DAY
-                     AND (    (f.status = 'TIMWE_RENEWED_NOTIF' AND f.result LIKE '%"DELIVERED"%'{$memeOffreTimwe})
-                           OR (f.status IN ('PLAYHOLDING_NOTIF_RENEWAL','PLAYHOLDING_NOTIF_BILLED')
-                               AND f.created_at >= :migration{$memeOffrePlay})))) AS factures_7j
-FROM (SELECT DISTINCT {$distinct}
-      FROM (
+       SUM(x.facture) AS factures_7j
+FROM (SELECT {$inscrit},
+             MAX(f.client_id IS NOT NULL) AS facture
+      FROM (SELECT DISTINCT {$distinct}
+            FROM (
 {$this->selectEvenements(true)}
-      ) e
-      WHERE type = 'nouveau'{$filtreOffre}) n
+            ) e
+            WHERE type = 'nouveau'{$filtreOffre}) n
+      LEFT JOIN (SELECT client_id, DATE(created_at) AS jour_facture{$offreFacturee}
+                 FROM transactions_history
+                 WHERE status IN ('TIMWE_RENEWED_NOTIF','PLAYHOLDING_NOTIF_RENEWAL','PLAYHOLDING_NOTIF_BILLED')
+                   AND created_at >= :debut
+                   AND created_at <  :fin + INTERVAL :observation DAY
+                   AND client_id IS NOT NULL
+                   AND (    (status = 'TIMWE_RENEWED_NOTIF' AND result LIKE '%"DELIVERED"%')
+                         OR (status IN ('PLAYHOLDING_NOTIF_RENEWAL','PLAYHOLDING_NOTIF_BILLED')
+                             AND created_at >= :migration))
+                 GROUP BY {$groupeFacture}) f
+        ON f.client_id = n.client_id
+       AND f.jour_facture >= n.jour
+       AND f.jour_facture <  n.jour + INTERVAL :observation DAY{$memeOffre}
+      GROUP BY {$inscrit}) x
 GROUP BY {$groupe}
 ORDER BY {$groupe}
 SQL;
@@ -425,13 +444,23 @@ WHERE f.status IN ('PLAYHOLDING_NOTIF_RENEWAL','PLAYHOLDING_NOTIF_BILLED')
                     AND n.created_at > o.created_at AND n.created_at <= f.created_at)
 SQL;
 
+        // C et D : les confirmations (PLAYHOLDING_NOTIF_NEW_SUBSCRIBER) sont lues une seule fois, par
+        // plage de dates (index status + created_at), puis jointes. Écart avec le document, dont les
+        // requêtes relisent transactions_history par client pour chaque ligne : même résultat, mais un
+        // coût qui ne croît plus avec le nombre de prélèvements et de demandes depuis la migration.
         $modeles['C'] = <<<'SQL'
 SELECT COUNT(DISTINCT f.client_id) AS total
 FROM transactions_history f
-JOIN transactions_history n
+JOIN (SELECT client_id, tarif_id, created_at
+      FROM transactions_history
+      WHERE status = 'PLAYHOLDING_NOTIF_NEW_SUBSCRIBER'
+        AND created_at >= :migration - INTERVAL :essai_min HOUR
+        AND created_at >= :debut - INTERVAL :essai_min HOUR
+        AND created_at <  :fin + INTERVAL 1 DAY
+        AND client_id IS NOT NULL
+        AND JSON_VALUE(result,'$.freeperiod') + 0 > 0
+      GROUP BY client_id, tarif_id, created_at) n
   ON n.client_id = f.client_id AND n.tarif_id = f.tarif_id
- AND n.status = 'PLAYHOLDING_NOTIF_NEW_SUBSCRIBER'
- AND JSON_VALUE(n.result,'$.freeperiod') + 0 > 0
  AND n.created_at >= f.created_at - INTERVAL :essai_min HOUR AND n.created_at < f.created_at
 WHERE f.status = 'PLAYHOLDING_NOTIF_RENEWAL'
   AND f.created_at >= :migration
@@ -441,14 +470,20 @@ SQL;
         $modeles['D'] = <<<'SQL'
 SELECT COUNT(DISTINCT s.client_id) AS total
 FROM transactions_history s
+LEFT JOIN (SELECT client_id, created_at
+           FROM transactions_history
+           WHERE status = 'PLAYHOLDING_NOTIF_NEW_SUBSCRIBER'
+             AND created_at >= :migration - INTERVAL :confirmation MINUTE
+             AND created_at >= :debut - INTERVAL :confirmation MINUTE
+             AND client_id IS NOT NULL
+           GROUP BY client_id, created_at) n
+  ON n.client_id = s.client_id
+ AND n.created_at >= s.created_at - INTERVAL :confirmation MINUTE
 WHERE s.status = 'PLAYHOLDING_REQUEST_SUBSCRIPTION'
   AND s.result LIKE '%HE_DIRECTSUB_SUCCESS%'
   AND s.created_at >= :migration
   AND s.created_at >= :debut AND s.created_at < :fin + INTERVAL 1 DAY
-  AND NOT EXISTS (SELECT 1 FROM transactions_history n
-                  WHERE n.client_id = s.client_id
-                    AND n.status = 'PLAYHOLDING_NOTIF_NEW_SUBSCRIBER'
-                    AND n.created_at >= s.created_at - INTERVAL :confirmation MINUTE)
+  AND n.client_id IS NULL
 SQL;
 
         $modeles['E'] = <<<SQL

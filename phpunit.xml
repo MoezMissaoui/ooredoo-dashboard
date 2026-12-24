@@ -27,6 +27,9 @@
              Hôte, utilisateur et mot de passe viennent du .env ou des variables d'environnement de la CI.
              Les tests qui créent des tables refusent toute base dont le nom ne finit pas par « _test ». -->
         <env name="DB_DATABASE" value="ooredoo_dashboard_test" force="true"/>
+        <!-- DATABASE_URL l'emporte sur DB_DATABASE dans config/database.php : elle est neutralisée ici,
+             sinon les tests s'ouvriraient sur la base désignée par l'URL (celle du .env ou du serveur). -->
+        <env name="DATABASE_URL" value="" force="true"/>
         <env name="OP_SOURCE_DB_CONNECTION" value="" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>

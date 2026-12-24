@@ -128,7 +128,7 @@ SQL);
 
         // Bloc 15 : contrôles de la section 8 le jour de la migration.
         $migration = $this->getJson($this->api('migration', ['debut' => '2026-12-23', 'fin' => '2026-12-23']))->assertOk()->json();
-        $this->assertSame(['A' => 1, 'B' => 0, 'C' => 0, 'D' => 6, 'E' => 17, 'F' => null], array_column($migration['controles'], 'valeur', 'code'));
+        $this->assertSame(['A' => 1, 'B' => 0, 'C' => 0, 'D' => 6, 'E' => 17, 'F' => 0], array_column($migration['controles'], 'valeur', 'code'));
     }
 
     public function test_les_comptes_de_demonstration_se_connectent_avec_leur_mot_de_passe(): void
@@ -154,8 +154,18 @@ SQL);
             // Connexion par le formulaire, comme en local.
             $this->post('/login', ['email' => $email, 'password' => OpDemoSeeder::MOT_DE_PASSE])->assertRedirect();
             $this->assertAuthenticatedAs($compte);
-            $this->get(self::BASE)->assertStatus($statut);
+            // L'ancienne adresse renvoie vers l'onglet ; le tableau de bord s'affiche pour tous,
+            // avec la rubrique pour les seuls comptes autorisés.
+            $statut === 200
+                ? $this->get(self::BASE)->assertRedirect(self::ONGLET)
+                : $this->get(self::BASE)->assertStatus(403);
             $this->getJson($this->api('synthese'))->assertStatus($statut);
+            $amorce = $this->amorce();
+            $this->assertSame($statut === 200, $amorce !== null, $email);
+            if ($amorce !== null) {
+                $this->assertSame($peutGerer, $amorce['peut_gerer'], $email);
+                $this->assertSame($masque, $amorce['revenus_masques'], $email);
+            }
 
             auth()->logout();
             $this->flushSession();

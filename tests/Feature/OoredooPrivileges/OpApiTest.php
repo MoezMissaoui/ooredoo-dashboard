@@ -79,8 +79,10 @@ class OpApiTest extends OpApiTestCase
         $compte = $this->compte($profil);
         $this->actingAs($compte);
 
-        $page = $this->get(self::BASE)->assertOk()->assertViewIs('ooredoo-privileges.index');
-        $bootstrap = $page->viewData('bootstrap');
+        // L'ancienne adresse renvoie vers l'onglet du tableau de bord, qui porte l'objet de départ.
+        $this->get(self::BASE)->assertRedirect(self::ONGLET);
+        $bootstrap = $this->amorce();
+        $this->assertNotNull($bootstrap);
 
         $this->assertSame($peutGerer, $bootstrap['peut_gerer']);
         $this->assertSame(! $peutGerer, $bootstrap['lecture_seule']);
@@ -106,9 +108,12 @@ class OpApiTest extends OpApiTestCase
     {
         $this->actingAs($this->compte('ooredoo'));
 
-        $page = $this->get(self::BASE)->assertOk();
-        $bootstrap = $page->viewData('bootstrap');
+        $page = $this->get(self::PAGE)->assertOk();
+        $bootstrap = $this->amorce((string) $page->getContent());
 
+        $this->assertSame('ooredoo-privileges', $bootstrap['onglet']);
+        $this->assertSame(self::ONGLET, $bootstrap['urls']['page']);
+        $this->assertSame('00:30', $bootstrap['heure_calcul']);
         $this->assertSame('Africa/Tunis', $bootstrap['fuseau']);
         $this->assertSame('2026-12-24', $bootstrap['aujourdhui']);
         $this->assertSame(['min' => '2026-01-01', 'max' => '2026-12-23'], $bootstrap['bornes']);
@@ -127,7 +132,8 @@ class OpApiTest extends OpApiTestCase
         // Le JSON de départ est bien écrit dans la page, sans balise exploitable.
         $page->assertSee('id="op-bootstrap"', false);
         $this->assertStringContainsString('"periode_defaut"', (string) $page->getContent());
-        $this->assertStringContainsString('no-store', (string) $page->headers->get('Cache-Control'));
+        // La redirection de l'ancienne adresse n'est pas mise en cache.
+        $this->assertStringContainsString('no-store', (string) $this->get(self::BASE)->headers->get('Cache-Control'));
     }
 
     // ------------------------------------------------------------------

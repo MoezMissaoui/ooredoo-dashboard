@@ -745,6 +745,42 @@ SQL, [self::J23, self::J24]);
         $this->assertNull(S::raisonRefus());
     }
 
+    /**
+     * Une URL de connexion (DATABASE_URL) l'emporte sur DB_DATABASE : le nom configuré peut finir
+     * par « _test » alors que la base ouverte est une autre. Le garde-fou commun aux tests qui
+     * créent ou suppriment des tables (intégration et OpParametresBaseTest) juge la base ouverte.
+     */
+    public function test_le_garde_fou_refuse_une_url_de_connexion_qui_ouvre_une_autre_base(): void
+    {
+        $defaut = DB::getDefaultConnection();
+        $config = config("database.connections.{$defaut}");
+        $url = sprintf(
+            'mysql://%s:%s@%s:%s/information_schema',
+            rawurlencode((string) $config['username']),
+            rawurlencode((string) $config['password']),
+            $config['host'],
+            $config['port']
+        );
+        config(['database.connections.op_garde_url' => ['url' => $url] + $config]);
+
+        try {
+            DB::setDefaultConnection('op_garde_url');
+            // Le nom configuré, seul contrôle de l'ancien garde-fou, est bien celui de la base de test...
+            $this->assertStringEndsWith('_test', (string) config('database.connections.op_garde_url.database'));
+            // ... mais la base réellement ouverte est une autre : refus.
+            $this->assertSame('information_schema', DB::connection()->selectOne('SELECT DATABASE() AS base')->base);
+            $this->assertStringContainsString('information_schema', (string) S::raisonRefus());
+        } finally {
+            DB::setDefaultConnection($defaut);
+            DB::purge('op_garde_url');
+        }
+
+        $this->assertNull(S::raisonRefus());
+        // phpunit.xml neutralise DATABASE_URL : la suite ne peut pas s'ouvrir sur la base d'une URL héritée.
+        $this->assertSame('', (string) env('DATABASE_URL'));
+        $this->assertStringEndsWith('_test', (string) DB::connection()->selectOne('SELECT DATABASE() AS base')->base);
+    }
+
     public function test_la_connexion_source_est_configurable(): void
     {
         $this->assertSame(DB::getDefaultConnection(), $this->source->connexion()->getName());

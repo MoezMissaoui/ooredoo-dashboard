@@ -6,11 +6,13 @@ use Closure;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schema;
+use RuntimeException;
 
 /**
  * Tables nécessaires au dashboard Ooredoo Privilèges sur une base LOCALE ou de TEST :
  *  - tables source minimales (mêmes noms et types de colonnes que la base clubprivileges) ;
  *  - tables de l'application nécessaires à la connexion (comptes, rôles, opérateurs) ;
+ *  - table de l'ancien tableau de bord nécessaire au rendu de la page /dashboard ;
  *  - tables de résultats op_* (migrations 2026_12_24_*).
  *
  * Tout est créé « si absent » : rien n'est jamais supprimé ni modifié ici. Partagé entre le
@@ -98,6 +100,49 @@ final class OpSchemaDemo
                 $t->index(['client_id', 'promotion_id', 'time'], 'idx_hist_client_promo_time');
             },
         ];
+    }
+
+    /**
+     * Tables de l'ancien tableau de bord dont le RENDU de la page /dashboard a besoin, en plus
+     * des comptes : la liste des opérateurs proposée au super admin. Définition minimale, pour
+     * une base locale ou de test uniquement — en production la table existe déjà.
+     *
+     * @return array<string, Closure(Blueprint): void>
+     */
+    public static function definitionsPage(): array
+    {
+        return [
+            'country_payments_methods' => static function (Blueprint $t): void {
+                $t->unsignedBigInteger('country_payments_methods_id', true);
+                $t->unsignedBigInteger('country_id')->nullable();
+                $t->string('country_payments_methods_name');
+            },
+        ];
+    }
+
+    /**
+     * Crée, si elles manquent, les tables nécessaires au rendu de la page /dashboard (onglet
+     * Ooredoo Privilèges compris). Refusé hors des environnements « local » et « testing ».
+     *
+     * @return list<string> tables créées
+     */
+    public static function creerTablesPage(): array
+    {
+        if (! app()->environment(['local', 'testing'])) {
+            throw new RuntimeException(
+                'OpSchemaDemo::creerTablesPage() est réservé aux environnements « local » et « testing ».'
+            );
+        }
+
+        $creees = [];
+        foreach (self::definitionsPage() as $table => $definition) {
+            if (! Schema::hasTable($table)) {
+                Schema::create($table, $definition);
+                $creees[] = $table;
+            }
+        }
+
+        return $creees;
     }
 
     /**

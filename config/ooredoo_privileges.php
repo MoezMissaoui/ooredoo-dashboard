@@ -69,6 +69,10 @@ return [
     // Durées de cache (secondes) des blocs calculés en direct.
     'cache_ttl' => ['direct' => 120, 'usage' => 600, 'migration' => 300],
 
+    // Contrôles de la migration (bloc 15) : délai maximal d'une requête, en secondes (0 = sans limite).
+    // Au-delà, le contrôle est « indisponible » au lieu de bloquer la page.
+    'controles' => ['delai_secondes' => (int) env('OP_CONTROLES_DELAI', 12)],
+
     // Opérateurs dont les comptes peuvent accéder au dashboard.
     'operateurs_autorises' => '/timwe|ooredoo|playholding/i',
 

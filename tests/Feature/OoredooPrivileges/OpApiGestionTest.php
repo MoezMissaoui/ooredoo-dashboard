@@ -284,7 +284,7 @@ class OpApiGestionTest extends OpApiTestCase
 
         // Relue telle quelle, y compris dans la page ; les autres préférences du compte sont conservées.
         $this->assertSame($enregistree['vue'], $this->getJson($this->api('vue'))->json('vue'));
-        $this->assertSame($enregistree['vue'], $this->get(self::BASE)->viewData('bootstrap')['vue']);
+        $this->assertSame($enregistree['vue'], $this->amorce()['vue']);
         $this->assertSame('fr', $compte->fresh()->preferences['langue']);
 
         // Forme {vue: {...}} acceptée ; la vue d'un compte ne touche pas celle d'un autre.

@@ -536,7 +536,7 @@ class User extends Authenticatable
     /**
      * Peut consulter le dashboard Ooredoo Privilèges (chiffres agrégés de la boutique 16).
      *
-     * Autorisés : super admin, admin Club Privilèges (équipe interne), comptes de la plateforme
+     * Autorisés : super admin, admin Club Privilèges sans opérateur (équipe interne), comptes de la plateforme
      * Timwe/Ooredoo, et comptes ayant un opérateur actif reconnu par
      * config('ooredoo_privileges.operateurs_autorises'). Les comptes sub-store et ceux des autres
      * opérateurs ne voient jamais ces chiffres (cahier des charges §9). Un compte non actif est refusé.
@@ -556,7 +556,8 @@ class User extends Authenticatable
 
     /**
      * Peut modifier les réglages du dashboard Ooredoo Privilèges (seuils d'alerte, dates de
-     * communication, masquage des revenus par compte) : super admin et admin Club Privilèges.
+     * communication, masquage des revenus par compte) : super admin et admin Club Privilèges
+     * sans opérateur (équipe interne).
      * Tous les autres comptes sont strictement en lecture seule.
      */
     public function canManageOoredooPrivileges(): bool
@@ -611,13 +612,24 @@ class User extends Authenticatable
     }
 
     /**
-     * Admin Club Privilèges « générique » (équipe interne) : ni admin d'un opérateur, ni admin sub-store.
+     * Admin Club Privilèges de l'équipe interne (responsable produit) : rôle admin, plateforme
+     * Club Privilèges et AUCUN opérateur rattaché, quel qu'il soit (principal ou non, actif ou non).
+     *
+     * Ne pas se fier à getUserType() : « admin_club_privileges » y est le cas par défaut de tout
+     * admin dont l'opérateur principal n'est ni dans une liste figée ni un sub-store (Taraji, IZI,
+     * Solde téléphonique, opérateur non principal...). Un admin rattaché à un opérateur est l'admin
+     * de cet opérateur : il n'a accès à la rubrique que si cet opérateur est reconnu par
+     * hasOoredooPrivilegesOperator(), et alors en lecture seule.
      */
     private function isInternalClubPrivilegesAdmin(): bool
     {
-        return $this->isAdmin()
-            && $this->isClubPrivilegesUser()
-            && $this->getUserType() === 'admin_club_privileges';
+        if (! $this->isAdmin() || ! $this->isClubPrivilegesUser()) {
+            return false;
+        }
+
+        return $this->relationLoaded('operators')
+            ? $this->operators->isEmpty()
+            : ! $this->operators()->exists();
     }
 
     // Méthodes privées

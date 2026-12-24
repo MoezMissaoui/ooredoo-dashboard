@@ -21,7 +21,8 @@ use RuntimeException;
  *   php artisan db:seed --class=OpDemoSeeder
  *
  * Crée, sans rien supprimer d'autre que ses propres lignes :
- *  - les tables manquantes (comptes, source minimale, résultats op_*) ;
+ *  - les tables manquantes (comptes, liste des opérateurs de la page /dashboard, source minimale,
+ *    résultats op_*) ;
  *  - cinq comptes de démonstration (mot de passe « password ») ;
  *  - un historique synthétique et déterministe dans op_kpi_jour, op_nouveaux_heure et
  *    op_conversion_jour, du 1er janvier 2026 à hier, où les 14–23 décembre 2026 sont EXACTEMENT
@@ -52,6 +53,9 @@ class OpDemoSeeder extends Seeder
     private const PROMOTIONS = [9200000, 9299999];
 
     private const CATEGORIES = [9300000, 9399999];
+
+    /** Opérateurs de démonstration (liste proposée au super admin par la page /dashboard). */
+    private const OPERATEURS = [9400000, 9499999];
 
     private const TELEPHONE = '21600000000'; // numéro fictif
 
@@ -103,6 +107,7 @@ class OpDemoSeeder extends Seeder
 
         // Les créations de tables valident implicitement toute transaction : elles passent en premier.
         OpSchemaDemo::creerTablesApplication(true);
+        OpSchemaDemo::creerTablesPage();
         OpSchemaDemo::creerTablesSource();
         OpSchemaDemo::creerTablesResultats(true);
 
@@ -110,6 +115,7 @@ class OpDemoSeeder extends Seeder
 
         $bilan = DB::transaction(function (): array {
             $this->creerComptes();
+            $this->creerOperateurs();
             $bilan = $this->semerHistorique();
             $bilan['source'] = $this->semerSource();
             $this->marquer();
@@ -233,6 +239,26 @@ class OpDemoSeeder extends Seeder
                     ['is_primary' => true, 'is_active' => true]
                 );
             }
+        }
+    }
+
+    /**
+     * Opérateurs de la page /dashboard (table country_payments_methods), pour que la page
+     * s'affiche en local avec le compte super admin. Rien n'est écrit si la table contient déjà
+     * des lignes qui ne viennent pas d'ici.
+     */
+    private function creerOperateurs(): void
+    {
+        $table = DB::table('country_payments_methods');
+        if ((clone $table)->whereNotBetween('country_payments_methods_id', self::OPERATEURS)->exists()) {
+            return;
+        }
+
+        foreach (["S'abonner via Timwe", "S'abonner via Orange"] as $rang => $nom) {
+            DB::table('country_payments_methods')->updateOrInsert(
+                ['country_payments_methods_id' => self::OPERATEURS[0] + $rang],
+                ['country_payments_methods_name' => $nom]
+            );
         }
     }
 
@@ -904,7 +930,7 @@ class OpDemoSeeder extends Seeder
             ['Compte', 'Mot de passe', 'Profil'],
             array_map(static fn (array $compte): array => [$compte[0], self::MOT_DE_PASSE, $compte[7]], self::COMPTES)
         );
-        $this->command->line('  Connexion : /login   —   Dashboard : /ooredoo-privileges');
+        $this->command->line('  Connexion : /login   —   Rubrique : /dashboard?tab=ooredoo-privileges');
     }
 
     private function offreLancee(string $offre, string $jour): bool

@@ -4,15 +4,20 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\RepondOoredooPrivileges;
 use App\Models\User;
+use App\Services\OoredooPrivileges\OpBootstrap;
 use App\Services\OoredooPrivileges\OpDashboardService;
 use App\Services\OoredooPrivileges\OpPeriode;
 use App\Services\OoredooPrivileges\OpVue;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 
 /**
- * Dashboard Ooredoo Privilèges (boutique 16) — page et API de consultation.
+ * Dashboard Ooredoo Privilèges (boutique 16) — API de consultation de la rubrique.
+ *
+ * La rubrique est un onglet du tableau de bord existant (/dashboard?tab=ooredoo-privileges) :
+ * vue partielle resources/views/ooredoo-privileges/section.blade.php, objet de départ fourni par
+ * App\View\Composers\OpSectionComposer (App\Services\OoredooPrivileges\OpBootstrap).
  *
  * Accès : compte personnel autorisé (middleware « check.op »), lecture seule. Uniquement des
  * chiffres agrégés : aucune réponse ne contient de client_id, de numéro de téléphone ni de nom
@@ -34,13 +39,14 @@ use Illuminate\Http\Response;
  *    503 {message} (panne inattendue).
  *  - periode / precedente : {debut, fin, duree, libelle}.
  *
- * GET /ooredoo-privileges                      -> page (vue ooredoo-privileges.index, variable $bootstrap)
- *   bootstrap : {utilisateur: {nom, profil}, peut_gerer, revenus_masques, lecture_seule, vue (vue enregistrée|null),
+ * GET /ooredoo-privileges                      -> redirection vers /dashboard?tab=ooredoo-privileges
+ *   bootstrap (dans la page du tableau de bord, <script type="application/json" id="op-bootstrap">) :
+ *     {utilisateur: {nom, profil}, peut_gerer, revenus_masques, lecture_seule, vue (vue enregistrée|null),
  *     vue_defaut, fuseau, aujourdhui, bornes: {min, max}, periode_defaut: {raccourci, debut, fin, duree, libelle},
  *     raccourcis: [{code, libelle, debut, fin}], offres: [{code, libelle, depuis}], offre_defaut,
  *     blocs: [{id, numero, titre, api, filtre_offre, filtre_dates, revenus}], migration_le,
  *     echecs_disponibles_depuis, mention_revenus, devise, avertissement_communication,
- *     libelle_non_disponible, csrf, urls: {page, synthese, semaines, heures, conversion, prelevements_matin,
+ *     libelle_non_disponible, onglet, heure_calcul, csrf, urls: {page, synthese, semaines, heures, conversion, prelevements_matin,
  *     usage, migration, vue, parametres, seuils, communications, utilisateurs, dashboard, deconnexion}}
  *
  * GET /ooredoo-privileges/api/synthese?debut&fin&raccourci&offre     (blocs 1, 2, 3, 5, 6, 7, 8, 9)
@@ -119,47 +125,12 @@ class OoredooPrivilegesController extends Controller
     }
 
     /**
-     * Page du dashboard : la vue reçoit $bootstrap, tout ce qu'il faut pour le premier affichage.
+     * Ancienne adresse de la page : la rubrique est désormais un onglet du tableau de bord
+     * existant. Les comptes autorisés (middleware « check.op ») y sont redirigés.
      */
-    public function index(Request $request): Response
+    public function index(): RedirectResponse
     {
-        /** @var User $utilisateur */
-        $utilisateur = $request->user();
-        $peutGerer = $utilisateur->canManageOoredooPrivileges();
-
-        $bootstrap = [
-            'utilisateur' => [
-                'nom' => self::nomAffiche($utilisateur),
-                'profil' => $utilisateur->getUserTypeLabel(),
-            ],
-            'peut_gerer' => $peutGerer,
-            'revenus_masques' => $utilisateur->opRevenusMasques(),
-            'lecture_seule' => ! $peutGerer,
-            'vue' => $this->vueEnregistree($utilisateur),
-        ] + $this->service()->contexte() + [
-            'csrf' => csrf_token(),
-            'urls' => [
-                'page' => route('op.index', [], false),
-                'synthese' => route('op.api.synthese', [], false),
-                'semaines' => route('op.api.semaines', [], false),
-                'heures' => route('op.api.heures', [], false),
-                'conversion' => route('op.api.conversion', [], false),
-                'prelevements_matin' => route('op.api.prelevements-matin', [], false),
-                'usage' => route('op.api.usage', [], false),
-                'migration' => route('op.api.migration', [], false),
-                'vue' => route('op.api.vue', [], false),
-                // Réglages : renseignés uniquement pour les comptes qui peuvent les modifier.
-                'parametres' => $peutGerer ? route('op.api.parametres', [], false) : null,
-                'seuils' => $peutGerer ? route('op.api.parametres.seuils', [], false) : null,
-                'communications' => $peutGerer ? route('op.api.communications.creer', [], false) : null,
-                'utilisateurs' => $peutGerer ? route('op.api.utilisateurs', [], false) : null,
-                'dashboard' => route('dashboard', [], false),
-                'deconnexion' => route('auth.logout', [], false),
-            ],
-        ];
-
-        return response()
-            ->view('ooredoo-privileges.index', ['bootstrap' => $bootstrap])
+        return redirect()->to(OpBootstrap::adressePage())
             ->header('Cache-Control', 'no-store, private');
     }
 
@@ -295,9 +266,7 @@ class OoredooPrivilegesController extends Controller
      */
     private function vueEnregistree(User $utilisateur): ?array
     {
-        $preferences = is_array($utilisateur->preferences) ? $utilisateur->preferences : [];
-
-        return OpVue::relire($preferences['ooredoo_privileges']['vue'] ?? null, $this->service()->offres());
+        return OpBootstrap::vueEnregistree($utilisateur, $this->service()->offres());
     }
 
     /**
@@ -332,8 +301,6 @@ class OoredooPrivilegesController extends Controller
      */
     public static function nomAffiche(User $utilisateur): string
     {
-        $nom = trim(trim((string) $utilisateur->first_name).' '.trim((string) $utilisateur->last_name));
-
-        return $nom !== '' ? $nom : (string) $utilisateur->name;
+        return OpBootstrap::nomAffiche($utilisateur);
     }
 }

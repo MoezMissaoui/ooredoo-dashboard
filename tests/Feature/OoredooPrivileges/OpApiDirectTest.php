@@ -169,18 +169,25 @@ class OpApiDirectTest extends OpApiTestCase
         $this->assertTrue($donnees['disponible']);
         $this->assertSame('2026-12-23 16:00:00', $donnees['migration_le']);
         $this->assertSame(['A', 'B', 'C', 'D', 'E', 'F'], array_column($donnees['controles'], 'code'));
-        $this->assertSame([1, 1, 1, 1, 1, null], array_column($donnees['controles'], 'valeur'));
+        $this->assertSame([1, 1, 1, 1, 1, 0], array_column($donnees['controles'], 'valeur'));
         $this->assertSame(
-            ['a_verifier', 'a_verifier', 'a_verifier', 'a_verifier', 'a_verifier', 'indisponible'],
+            ['a_verifier', 'a_verifier', 'a_verifier', 'a_verifier', 'a_verifier', 'conforme'],
             array_column($donnees['controles'], 'statut')
         );
         $this->assertSame('À vérifier', $donnees['controles'][0]['statut_libelle']);
         foreach ($donnees['controles'] as $controle) {
             $this->assertNotSame('', $controle['libelle']);
         }
-        // F ne porte que sur les jours entièrement gérés par Playholding : sans objet le 23, jamais « conforme ».
+        // F porte sur les opérations à partir du 24 : sa requête (§6.7) rend 0 le 23, donc « Conforme »
+        // (§4, §8, maquette validée), avec une remarque qui dit à partir de quand il porte.
+        $this->assertSame('Conforme', $donnees['controles'][5]['statut_libelle']);
         $this->assertStringContainsString('24/12/2026', $donnees['controles'][5]['note']);
-        $this->assertSame(['conformes' => 0, 'a_verifier' => 5, 'indisponibles' => 1], $donnees['resume']);
+        $this->assertStringContainsString('aucune sur cette période', $donnees['controles'][5]['note']);
+        foreach (range(0, 4) as $i) {
+            $this->assertNull($donnees['controles'][$i]['note']);
+        }
+        $this->assertSame(['conformes' => 1, 'a_verifier' => 5, 'indisponibles' => 0], $donnees['resume']);
+        $this->assertNull($donnees['message']);
 
         // Le filtre d'offre ne s'applique pas aux contrôles.
         $avecOffre = $this->getJson($this->api('migration', ['debut' => '2026-12-23', 'fin' => '2026-12-23', 'offre' => 'Monthly']))
@@ -210,7 +217,12 @@ class OpApiDirectTest extends OpApiTestCase
         $this->assertSame('a_verifier', $donnees['controles'][5]['statut']);
     }
 
-    public function test_avant_la_migration_les_controles_sont_sans_objet(): void
+    /**
+     * Les six requêtes du §6.7 rendent 0 sur une période antérieure à la migration : chaque contrôle
+     * est « Conforme » (§4 : « Conforme » ou « À vérifier » ; §6.7 : chaque contrôle doit donner 0),
+     * jamais « Non disponible », qui est réservé à une requête en échec.
+     */
+    public function test_avant_la_migration_les_six_controles_donnent_zero_et_sont_conformes(): void
     {
         $this->chargerSource();
         $this->actingAs($this->compte('ooredoo'));
@@ -218,10 +230,83 @@ class OpApiDirectTest extends OpApiTestCase
         $donnees = $this->getJson($this->api('migration', ['debut' => '2026-12-01', 'fin' => '2026-12-22']))->assertOk()->json();
 
         $this->assertTrue($donnees['disponible']);
-        $this->assertSame(array_fill(0, 6, null), array_column($donnees['controles'], 'valeur'));
-        $this->assertSame(array_fill(0, 6, 'indisponible'), array_column($donnees['controles'], 'statut'));
-        $this->assertStringContainsString('Sans objet', $donnees['message']);
+        $this->assertSame(array_fill(0, 6, 0), array_column($donnees['controles'], 'valeur'));
+        $this->assertSame(array_fill(0, 6, 'conforme'), array_column($donnees['controles'], 'statut'));
+        $this->assertSame(['conformes' => 6, 'a_verifier' => 0, 'indisponibles' => 0], $donnees['resume']);
+        $this->assertStringContainsString('avant la migration', $donnees['message']);
         $this->assertStringContainsString('23/12/2026', $donnees['message']);
+        // Chaque contrôle dit à partir de quand il porte : 23/12 (A à E), 24/12 (F).
+        foreach ($donnees['controles'] as $controle) {
+            $this->assertStringContainsString($controle['code'] === 'F' ? '24/12/2026' : '23/12/2026', $controle['note']);
+        }
+    }
+
+    public function test_un_controle_en_echec_ne_fait_pas_relancer_les_cinq_autres(): void
+    {
+        $this->chargerSource();
+
+        // Source qui compte les requêtes des contrôles et fait échouer le contrôle C.
+        $source = new class extends OpSource
+        {
+            /** @var list<string> */
+            public array $lues = [];
+
+            public bool $panneC = true;
+
+            public function lireAvecDelai(array $requete, int $secondes): array
+            {
+                $controleC = str_contains($requete[0], 'freeperiod');
+                $this->lues[] = $controleC ? 'C' : 'autre';
+                if ($controleC && $this->panneC) {
+                    throw new RuntimeException('Query execution was interrupted (max_statement_time exceeded)');
+                }
+
+                return parent::lireAvecDelai($requete, $secondes);
+            }
+        };
+        $this->app->bind(OpDashboardService::class, static fn () => new OpDashboardService($source));
+        $this->actingAs($this->compte('ooredoo'));
+        $adresse = $this->api('migration', ['debut' => '2026-12-23', 'fin' => '2026-12-23']);
+
+        $donnees = $this->getJson($adresse)->assertOk()->json();
+        $this->assertTrue($donnees['disponible']);
+        $this->assertSame([1, 1, null, 1, 1, 0], array_column($donnees['controles'], 'valeur'));
+        $this->assertSame('indisponible', $donnees['controles'][2]['statut']);
+        $this->assertSame(OpDashboardService::MESSAGE_INDISPONIBLE, $donnees['controles'][2]['note']);
+        $this->assertSame('Certains contrôles sont momentanément indisponibles.', $donnees['message']);
+        $this->assertCount(6, $source->lues);
+
+        // Nouvel affichage : seul le contrôle en échec est relancé, les cinq autres viennent du cache.
+        $this->getJson($adresse)->assertOk();
+        $this->assertSame(['C'], array_slice($source->lues, 6));
+
+        // Contrôle rétabli : il est calculé, et la réponse d'ensemble est alors mise en cache.
+        $source->panneC = false;
+        $donnees = $this->getJson($adresse)->assertOk()->json();
+        $this->assertSame([1, 1, 1, 1, 1, 0], array_column($donnees['controles'], 'valeur'));
+        $this->assertNull($donnees['message']);
+        $this->assertSame(['C', 'C'], array_slice($source->lues, 6));
+        $this->getJson($adresse)->assertOk();
+        $this->assertCount(8, $source->lues);
+    }
+
+    public function test_une_requete_de_controle_trop_lente_est_interrompue(): void
+    {
+        $source = new OpSource;
+
+        // Sans dépassement : la requête est lue normalement, paramètres liés compris.
+        $this->assertSame(3, (int) $source->lireAvecDelai(['SELECT ? + 1 AS total', [2]], 5)[0]->total);
+        $this->assertSame(3, (int) $source->lireAvecDelai(['SELECT ? + 1 AS total', [2]], 0)[0]->total);
+
+        // Au-delà du délai, le serveur interrompt la requête : une exception, pas une attente.
+        $debut = microtime(true);
+        try {
+            $source->lireAvecDelai(['SELECT SLEEP(?) AS total', [5]], 1);
+            $this->fail('La requête aurait dû être interrompue.');
+        } catch (\Illuminate\Database\QueryException $e) {
+            $this->assertStringContainsString('max_statement_time', $e->getMessage());
+        }
+        $this->assertLessThan(4.0, microtime(true) - $debut);
     }
 
     // ------------------------------------------------------------------
@@ -371,8 +456,7 @@ class OpApiDirectTest extends OpApiTestCase
         $this->assertSame(2, $matin['lignes'][1]['reussis']);
 
         // La page elle-même annonce le masquage.
-        $bootstrap = $this->get(self::BASE)->assertOk()->viewData('bootstrap');
-        $this->assertTrue($bootstrap['revenus_masques']);
+        $this->assertTrue($this->amorce()['revenus_masques']);
     }
 
     public function test_le_cache_serveur_ne_fait_pas_fuiter_les_revenus_entre_comptes(): void
@@ -423,7 +507,8 @@ class OpApiDirectTest extends OpApiTestCase
         }
 
         // La page ne donne que le nom du compte connecté.
-        $page = (string) $this->get(self::BASE)->assertOk()->getContent();
+        $page = (string) $this->get(self::PAGE)->assertOk()->getContent();
+        $this->assertStringContainsString('id="op-bootstrap"', $page);
         $this->assertDoesNotMatchRegularExpression('/77700\d\d|216\d{8}/', $page);
         $this->assertStringNotContainsString('confidentiel@exemple.test', $page);
     }

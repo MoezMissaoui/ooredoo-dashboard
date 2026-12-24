@@ -372,6 +372,10 @@ final class OpIndicateurs
      * Variation affichable et statut d'un indicateur, selon la règle d'arrondi de la classe :
      * le statut d'un nombre est jugé sur la variation exacte, celui d'un taux sur les taux arrondis.
      *
+     * Précédent égal à 0 (nombre) : variation null (pourcentage non calculable), statut décidé
+     * sur le sens — « normal » pour une règle de baisse, niveau du seuil pour une règle de hausse
+     * si la valeur est positive. « indisponible » seulement quand une valeur manque.
+     *
      * @param  int|float|string|null  $valeur
      * @param  int|float|string|null  $precedent
      * @param  array{sens?:string,seuil?:int|float,unite?:string,niveau?:string}  $seuil
@@ -381,10 +385,25 @@ final class OpIndicateurs
     {
         $unite = ($seuil['unite'] ?? 'pct') === 'points' ? 'points' : 'pct';
         $exacte = self::variationExacte($valeur, $precedent, $unite);
+        $statut = self::statut($exacte, $seuil);
+
+        // Valeur précédente égale à 0 : le pourcentage n'existe pas, mais les deux valeurs sont
+        // connues et le sens de l'évolution aussi. « Non disponible » est réservé aux données
+        // absentes (§10.6) : on ne peut pas baisser sous 0 (« Normal », §2), et passer de 0 à
+        // une valeur positive dépasse tout seuil de hausse exprimé en %.
+        if ($exacte === null && $unite === 'pct') {
+            $actuelle = self::nombre($valeur);
+            $avant = self::nombre($precedent);
+            if ($actuelle !== null && $avant !== null && $avant == 0) {
+                $niveau = in_array($seuil['niveau'] ?? null, self::NIVEAUX, true) ? $seuil['niveau'] : self::STATUT_ALERTE;
+                $declenche = ($seuil['sens'] ?? 'baisse') === 'hausse' ? $actuelle > 0 : $actuelle < 0;
+                $statut = $declenche ? $niveau : self::STATUT_NORMAL;
+            }
+        }
 
         return [
             'variation' => $exacte === null ? null : self::sansZeroNegatif(round($exacte, 1)),
-            'statut' => self::statut($exacte, $seuil),
+            'statut' => $statut,
         ];
     }
 

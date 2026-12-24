@@ -11,15 +11,18 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\OpSourceSchema;
 use Tests\TestCase;
 use Throwable;
 
 /**
  * Réglages enregistrés en base : tables op_parametres et op_communications.
  *
- * SÉCURITÉ : ce test crée et supprime ces deux tables. Il ne s'exécute que si la base de la
- * connexion par défaut porte un nom terminé par « _test » ; sinon il est ignoré, sans le
- * moindre accès à la base (un .env pointant sur la production ne risque rien).
+ * SÉCURITÉ : ce test crée et supprime ces deux tables. Il ne s'exécute que si la base RÉELLEMENT
+ * OUVERTE par la connexion par défaut porte un nom terminé par « _test » (même garde-fou que les
+ * tests d'intégration : OpSourceSchema::raisonRefus()). Le nom configuré ne suffit pas : une
+ * variable DATABASE_URL l'emporte sur DB_DATABASE, et la base ouverte serait alors une autre.
+ * Sinon il est ignoré, sans rien créer ni supprimer.
  */
 class OpParametresBaseTest extends TestCase
 {
@@ -34,16 +37,9 @@ class OpParametresBaseTest extends TestCase
     {
         parent::setUp();
 
-        $connexion = (string) config('database.default');
-        $base = (string) config('database.connections.'.$connexion.'.database');
-        if (! str_ends_with($base, '_test')) {
-            $this->markTestSkipped('Base « '.$base.' » : ces tests exigent une base dont le nom se termine par _test.');
-        }
-
-        try {
-            DB::connection()->getPdo();
-        } catch (Throwable $e) {
-            $this->markTestSkipped('Base de test injoignable : '.get_class($e));
+        $refus = OpSourceSchema::raisonRefus();
+        if ($refus !== null) {
+            $this->markTestSkipped('Réglages en base, tests ignorés : '.$refus.'.');
         }
 
         // Tables repartant de zéro, créées par les vraies migrations.

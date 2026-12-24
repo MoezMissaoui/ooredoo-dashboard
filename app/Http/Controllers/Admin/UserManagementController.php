@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Log;
 use App\Mail\PasswordResetMail;
+use Illuminate\Validation\Rule;
 
 class UserManagementController extends Controller
 {
@@ -104,8 +105,9 @@ class UserManagementController extends Controller
             'role_id' => 'required|exists:roles,id',
             'phone' => 'nullable|string|max:20',
             'operators' => 'required|array|min:1',
-            'operators.*' => 'required|string'
+            'operators.*' => $this->reglesOperateur($user)
         ], [
+            'operators.*.in' => 'Vous ne pouvez attribuer que vos propres opérateurs.',
             'first_name.required' => 'Le prénom est obligatoire.',
             'last_name.required' => 'Le nom est obligatoire.',
             'email.required' => 'L\'adresse e-mail est obligatoire.',
@@ -207,8 +209,26 @@ class UserManagementController extends Controller
             'phone' => 'nullable|string|max:20',
             'status' => 'required|in:active,inactive,pending,suspended',
             'operators' => 'required|array|min:1',
-            'operators.*' => 'required|string'
+            'operators.*' => $this->reglesOperateur($currentUser)
+        ], [
+            'operators.*.in' => 'Vous ne pouvez attribuer que vos propres opérateurs.',
         ]);
+
+        // Rôle : seul un super admin peut le choisir librement. Un admin ne modifie que des
+        // collaborateurs (qui le restent) ; sur son propre compte, son rôle est conservé tel quel.
+        // Sans ce contrôle, n'importe quel admin pouvait se donner un rôle ou un opérateur
+        // ouvrant des données qui ne sont pas les siennes.
+        $roleId = $request->role_id;
+        if (!$currentUser->isSuperAdmin()) {
+            if ((int) $user->id === (int) $currentUser->id) {
+                $roleId = $currentUser->role_id;
+            } else {
+                $role = Role::find($request->role_id);
+                if (!$user->isCollaborator() || !$role || $role->name !== 'collaborator') {
+                    return back()->with('error', 'Vous ne pouvez modifier que des collaborateurs.');
+                }
+            }
+        }
 
         DB::beginTransaction();
         try {
@@ -218,7 +238,7 @@ class UserManagementController extends Controller
                 'first_name' => $request->first_name,
                 'last_name' => $request->last_name,
                 'email' => $request->email,
-                'role_id' => $request->role_id,
+                'role_id' => $roleId,
                 'phone' => $request->phone,
                 'status' => $request->status
             ];
@@ -374,6 +394,20 @@ class UserManagementController extends Controller
             
             return back()->with('error', 'Erreur lors de l\'envoi de l\'email de réinitialisation. Veuillez réessayer ou contacter le support technique.');
         }
+    }
+
+    /**
+     * Règles de validation d'un opérateur attribué à un compte : un super admin choisit librement ;
+     * tout autre compte ne peut attribuer que ses propres opérateurs (ceux que le formulaire lui
+     * propose). Le nom de l'opérateur décide de ce qu'un compte voit : il ne doit pas être libre.
+     */
+    private function reglesOperateur(User $acteur): array
+    {
+        if ($acteur->isSuperAdmin()) {
+            return ['required', 'string'];
+        }
+
+        return ['required', 'string', Rule::in($acteur->operators->pluck('operator_name')->all())];
     }
 
     /**

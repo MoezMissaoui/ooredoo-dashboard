@@ -389,7 +389,11 @@ class OpSnapshotTest extends OpIntegrationTestCase
         $this->assertSame(0, DB::table('op_kpi_jour')->count());
     }
 
-    public function test_la_commande_est_planifiee_chaque_nuit_a_l_heure_de_tunis(): void
+    /**
+     * Premier passage à 00 h 30 (Tunis), puis un par heure : une journée reportée ou un passage en
+     * échec est rattrapé dans l'heure, sans attendre la nuit suivante.
+     */
+    public function test_la_commande_est_planifiee_a_00h30_puis_toutes_les_heures_a_l_heure_de_tunis(): void
     {
         $schedule = new Schedule;
         Kernel::planifierOoredooPrivileges($schedule);
@@ -397,16 +401,84 @@ class OpSnapshotTest extends OpIntegrationTestCase
         $this->assertCount(1, $schedule->events());
         $evenement = $schedule->events()[0];
         $this->assertStringContainsString('op:snapshot', $evenement->command);
-        $this->assertSame('30 0 * * *', $evenement->expression);
+        $this->assertSame('30 * * * *', $evenement->expression);
         $this->assertSame('Africa/Tunis', (string) $evenement->timezone);
         $this->assertTrue($evenement->withoutOverlapping);
+        $this->assertSame(180, $evenement->expiresAt);
         $this->assertStringEndsWith('logs/op-snapshot.log', $evenement->output);
         $this->assertTrue($evenement->shouldAppendOutput);
+
+        // Heure de Tunis (UTC+1) : jamais avant 00 h 30, puis à chaque heure et demie. Le planning est
+        // reconstruit à chaque passage de schedule:run : le test fait de même à chaque instant vérifié.
+        $prevu = function (string $heureTunis): bool {
+            $this->maintenant($heureTunis);
+            $schedule = new Schedule;
+            Kernel::planifierOoredooPrivileges($schedule);
+            $evenement = $schedule->events()[0];
+
+            return $evenement->isDue($this->app) && $evenement->filtersPass($this->app);
+        };
+        $this->assertFalse($prevu('2026-12-25 00:00:00'));
+        $this->assertFalse($prevu('2026-12-25 00:29:00'));
+        $this->assertTrue($prevu('2026-12-25 00:30:00'));
+        $this->assertFalse($prevu('2026-12-25 00:31:00'));
+        $this->assertTrue($prevu('2026-12-25 01:30:00'));
+        $this->assertTrue($prevu('2026-12-25 09:30:00'));
+        $this->assertTrue($prevu('2026-12-25 23:30:00'));
 
         config(['ooredoo_privileges.snapshot.heure' => '01:15']);
         $autre = new Schedule;
         Kernel::planifierOoredooPrivileges($autre);
-        $this->assertSame('15 1 * * *', $autre->events()[0]->expression);
+        $this->assertSame('15 * * * *', $autre->events()[0]->expression);
+        $this->assertFalse($prevu('2026-12-25 00:15:00')); // avant l'heure configurée
+        $this->assertTrue($prevu('2026-12-25 01:15:00'));
+        $this->assertTrue($prevu('2026-12-25 02:15:00'));
+        $this->assertFalse($prevu('2026-12-25 02:30:00'));
+    }
+
+    public function test_un_deuxieme_passage_rattrape_la_journee_reportee_sans_refaire_les_jours_figes(): void
+    {
+        // 00 h 30 : la source n'a encore aucune ligne de la nouvelle journée.
+        DB::table('transactions_history')->where('created_at', '>=', self::AUJOURDHUI.' 00:00:00')->delete();
+        $this->artisan('op:snapshot')->assertExitCode(1);
+        $this->assertSame(0, DB::table('op_kpi_jour')->where('jour', self::HIER)->count());
+        $avant = DB::table('op_kpi_jour')->count();
+
+        // 01 h 30 : la source a rattrapé son retard, le passage suivant enregistre la veille.
+        S::activite(self::AUJOURDHUI.' 00:02:23');
+        $this->artisan('op:snapshot')->assertExitCode(0);
+        $this->assertGreaterThan(0, DB::table('op_kpi_jour')->where('jour', self::HIER)->count());
+        $apres = DB::table('op_kpi_jour')->count();
+        $this->assertGreaterThan($avant, $apres);
+        $calcule = DB::table('op_kpi_jour')->where('jour', self::HIER)->where('offre', 'Toutes')->value('calcule_le');
+
+        // 02 h 30 : rien à faire, rien n'est réécrit.
+        $this->maintenant(self::AUJOURDHUI.' 02:30:00');
+        $this->artisan('op:snapshot')->assertExitCode(0);
+        $this->assertSame($apres, DB::table('op_kpi_jour')->count());
+        $this->assertSame($calcule, DB::table('op_kpi_jour')->where('jour', self::HIER)->where('offre', 'Toutes')->value('calcule_le'));
+    }
+
+    public function test_une_panne_de_la_configuration_eklektik_n_annule_pas_le_planning(): void
+    {
+        if (\Illuminate\Support\Facades\Schema::hasTable('eklektik_cron_config')) {
+            $this->markTestSkipped('La table eklektik_cron_config existe dans cette base : la panne ne peut pas être simulée.');
+        }
+
+        // La lecture de la configuration Eklektik échoue (table absente) pendant la construction du planning.
+        $noyau = $this->app->make(Kernel::class);
+        $schedule = new Schedule;
+        \Illuminate\Support\Facades\Log::spy(); // la panne est signalée, pas affichée
+        (function () use ($schedule): void {
+            $this->schedule($schedule);
+        })->call($noyau);
+
+        $commandes = implode("\n", array_map(static fn ($e): string => (string) $e->command, $schedule->events()));
+        $this->assertStringContainsString('op:snapshot', $commandes);
+        $this->assertStringContainsString('cp:visit-sync', $commandes);
+        $this->assertStringContainsString('timwe:calculate-daily', $commandes);
+        $this->assertStringContainsString('ooredoo:update-daily-stats', $commandes);
+        $this->assertStringNotContainsString('eklektik:sync-stats', $commandes);
     }
 
     // ------------------------------------------------------------------

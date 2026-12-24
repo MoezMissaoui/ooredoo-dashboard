@@ -584,22 +584,83 @@ class OpIndicateursTest extends TestCase
         $this->assertNull($resultat['jours'][0]['taux_hors_essais']);
     }
 
-    public function test_une_valeur_precedente_nulle_donne_une_variation_inconnue_jamais_une_alerte(): void
+    /**
+     * Précédent égal à 0 : le pourcentage n'existe pas (variation null), mais les deux valeurs sont
+     * connues. Le statut « Non disponible » est réservé aux données absentes (§10.6) : une règle
+     * de baisse donne « Normal » (§2 : « dans tous les autres cas »), une règle de hausse se
+     * déclenche dès que la valeur est positive.
+     */
+    public function test_une_valeur_precedente_nulle_donne_une_variation_inconnue_et_un_statut_decide_sur_le_sens(): void
     {
         $resultat = $this->calcul->calculer(
-            [$this->ligne('2026-12-02', ['desabonnes' => 12, 'nouveaux' => 3])],
-            [$this->ligne('2026-12-01', ['desabonnes' => 0, 'nouveaux' => 0])],
+            [$this->ligne('2026-12-02', ['desabonnes' => 12, 'nouveaux' => 3, 'facturations' => 1])],
+            [$this->ligne('2026-12-01', ['desabonnes' => 0, 'nouveaux' => 0, 'facturations' => 0])],
             ['2026-12-02'],
             ['2026-12-01']
         );
 
         $this->assertTrue($resultat['comparaison']['comparable']);
+
+        // Règles de baisse : on ne baisse pas sous 0.
+        foreach (['nouveaux' => 3, 'facturations' => 1] as $cle => $valeur) {
+            $indicateur = $this->parCle($resultat['indicateurs'], $cle);
+            $this->assertSame([$valeur, 0, null, 'normal', 'Normal'], [
+                $indicateur['valeur'], $indicateur['precedent'], $indicateur['variation'],
+                $indicateur['statut'], $indicateur['statut_libelle'],
+            ], $cle);
+            $this->assertNotContains($cle, array_column($resultat['alertes'], 'indicateur'));
+        }
+
+        // Règle de hausse : de 0 à 12 désabonnés, au-delà de tout seuil en %.
         $desabonnes = $this->parCle($resultat['indicateurs'], 'desabonnes');
-        $this->assertSame([12, 0, null, 'indisponible'], [
+        $this->assertSame([12, 0, null, 'surveiller'], [
             $desabonnes['valeur'], $desabonnes['precedent'], $desabonnes['variation'], $desabonnes['statut'],
         ]);
-        $this->assertNotContains('desabonnes', array_column($resultat['alertes'], 'indicateur'));
-        $this->assertNotContains('nouveaux', array_column($resultat['alertes'], 'indicateur'));
+        $alertes = array_column($resultat['alertes'], null, 'indicateur');
+        $this->assertArrayHasKey('desabonnes', $alertes);
+        $alerte = $alertes['desabonnes'];
+        $this->assertSame([12, 0, null, 'surveiller'], [
+            $alerte['valeur'], $alerte['precedent'], $alerte['variation'], $alerte['niveau'],
+        ]);
+    }
+
+    public function test_zero_contre_zero_est_normal_et_non_indisponible(): void
+    {
+        $resultat = $this->calcul->calculer(
+            [$this->ligne('2026-12-02', ['desabonnes' => 0, 'nouveaux' => 0, 'facturations' => 0])],
+            [$this->ligne('2026-12-01', ['desabonnes' => 0, 'nouveaux' => 0, 'facturations' => 0])],
+            ['2026-12-02'],
+            ['2026-12-01']
+        );
+
+        foreach (['facturations', 'nouveaux', 'desabonnes'] as $cle) {
+            $indicateur = $this->parCle($resultat['indicateurs'], $cle);
+            $this->assertSame([0, 0, null, 'normal'], [
+                $indicateur['valeur'], $indicateur['precedent'], $indicateur['variation'], $indicateur['statut'],
+            ], $cle);
+        }
+        $this->assertSame([], array_values(array_intersect(
+            ['facturations', 'nouveaux', 'desabonnes'], array_column($resultat['alertes'], 'indicateur')
+        )));
+    }
+
+    public function test_evaluer_reserve_indisponible_aux_valeurs_absentes(): void
+    {
+        $baisse = OpIndicateurs::SEUILS_DEFAUT['facturations'];
+        $hausse = OpIndicateurs::SEUILS_DEFAUT['desabonnes'];
+
+        $this->assertSame(['variation' => null, 'statut' => 'normal'], OpIndicateurs::evaluer(0, 0, $baisse));
+        $this->assertSame(['variation' => null, 'statut' => 'normal'], OpIndicateurs::evaluer(1, 0, $baisse));
+        $this->assertSame(['variation' => null, 'statut' => 'normal'], OpIndicateurs::evaluer(0, 0, $hausse));
+        $this->assertSame(['variation' => null, 'statut' => 'surveiller'], OpIndicateurs::evaluer(5, 0, $hausse));
+        // Une valeur réellement absente reste « indisponible ».
+        $this->assertSame(['variation' => null, 'statut' => 'indisponible'], OpIndicateurs::evaluer(5, null, $hausse));
+        $this->assertSame(['variation' => null, 'statut' => 'indisponible'], OpIndicateurs::evaluer(null, 0, $baisse));
+        // Un taux se compare par différence : rien ne change.
+        $this->assertSame(
+            ['variation' => 0.0, 'statut' => 'normal'],
+            OpIndicateurs::evaluer(0.0, 0.0, OpIndicateurs::SEUILS_DEFAUT['taux_facturation'])
+        );
     }
 
     // ----- Entrées tolérées -----
